@@ -1,1 +1,1 @@
-{"name":"dry-port-atlas","private":true,"type":"module","scripts":{"build":"node scripts/build.mjs","test":"node --test scripts/atlas.test.mjs","dev":"node scripts/dev.mjs"},"engines":{"node":">=22.13"}}
+{"name":"dry-port-atlas","private":true,"type":"module","scripts":{"build":"node scripts/build.mjs","test":"node --test scripts/atlas.test.mjs","dev":"node scripts/dev.mjs","build:pages":"node scripts/build-pages.mjs"},"engines":{"node":">=22.13"}}

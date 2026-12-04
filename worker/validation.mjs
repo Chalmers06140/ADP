@@ -24,8 +24,8 @@ function pin(lat,lon) {
   if ((a===null)!==(b===null)) throw fail('Enter both coordinates for a map pin.');
   return {lat:a,lon:b};
 }
-export function submission(data) {
-  if (!data || !validCase(data.caseId)) throw fail('Choose an assigned terminal.');
+export function submission(data, isKnown=validCase) {
+  if (!data || !isKnown(data.caseId)) throw fail('Choose a listed terminal or add a new one.');
   if (!Array.isArray(data.gateways) || data.gateways.length<1 || data.gateways.length>8) throw fail('Enter between one and eight seaports.');
   const mainGateway=number(data.mainGateway,0,data.gateways.length-1,'Main gateway',true);
   if (mainGateway===null) throw fail('Select a main gateway.');
@@ -45,6 +45,14 @@ export function submission(data) {
     services:text(data.services,1200,'Services'),advantages:text(data.advantages,1200,'Advantages'),disadvantages:text(data.disadvantages,1200,'Disadvantages'),
     role:text(data.role,260,'Terminal role',true),assessment:choice(data.assessment,judgments,'dry-port assessment'),why:text(data.why,360,'Reason',true),
     terminalPin:pin(data.terminalPin?.lat,data.terminalPin?.lon)};
+}
+export function terminalDetails(value) {
+  const name=text(value?.name,120,'Terminal name',true).replace(/\s+/g,' ');
+  const country=text(value?.country,80,'Terminal country',true).replace(/\s+/g,' ');
+  return {name,country,...pin(value?.lat,value?.lon)};
+}
+export function terminalKey({name,country}) {
+  return [name,country].map(value=>value.normalize('NFKD').replace(/\p{Diacritic}/gu,'').toLowerCase().replace(/[^\p{Letter}\p{Number}]/gu,'')).join('|');
 }
 export function groupings(value,submitted) {
   if (!Array.isArray(value) || value.length>100) throw fail('Provide a list of up to 100 themes.');
