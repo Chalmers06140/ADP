@@ -8,14 +8,13 @@ function input(label,name,value='',attr='') {return `<label class="field">${labe
 function select(label,name,items,value,placeholder) {return `<label class="field">${label}<select name="${name}" required>${choices(items,value,placeholder)}</select></label>`;}
 function area(label,name,value='',max=1200,attr='') {return `<label class="field">${label}<textarea name="${name}" maxlength="${max}" ${attr}>${esc(value)}</textarea></label>`;}
 function numeric(label,name,value,min,max,step='1') {return input(label,name,value,`type="number" min="${min}" max="${max}" step="${step}"`);}
-function locationFields(prefix,pin) {return numeric('Latitude',`${prefix}lat`,pin?.lat,-90,90,'any')+numeric('Longitude',`${prefix}lon`,pin?.lon,-180,180,'any');}
 function gatewayRow(port,i) {
   const index=i+1;
   const available=connectionModes(port.mode);
   return `<section class="gateway" data-port><div class="gateway-head"><strong>Seaport ${index}</strong>${i?button('Remove',`data-remove="${i}" aria-label="Remove seaport ${index}"`,'small'):''}</div>
   <div class="field-grid">${input('Seaport name','portName',port.name,'list="known-ports" maxlength="120" required placeholder="Search or enter a name"')}${numeric('Distance (km)','km',port.km,0,30000,'any')}</div>
   <fieldset class="transport-modes"><legend>Available modes</legend><div class="inline-actions">${transportModes.map(mode=>`<label><input type="checkbox" name="mode" value="${mode}" ${available.includes(mode)?'checked':''}> ${mode}</label>`).join('')}</div></fieldset>
-  <details${port.via?' open':''}><summary>Optional corridor details</summary><div class="field-grid">${input('Gateway country','country',port.country,'maxlength="80"')}${input('Border crossing or transfer point','via',port.via,'maxlength="120"')}${locationFields('port',port)}</div></details></section>`;
+  </section>`;
 }
 function getNumber(form,name) {
   const value=form.get(name);
@@ -37,12 +36,13 @@ export async function showForm(root) {
     const previous=read(current).draft||{};
     const gateways=[...form.querySelectorAll('[data-port]')].map((row,index)=>{
       const val=n=>row.querySelector(`[name="${n}"]`).value;
-      const num=n=>val(n)===''?null:Number(val(n));
+      const name=val('portName').trim(),km=val('km');
       const prior=previous.gateways?.[index];
+      const retained=prior?.name===name?prior:emptyPort();
       const checked=[...row.querySelectorAll('[name="mode"]:checked')].map(input=>input.value);
       const combination=Object.entries(modeCombinations).find(([,modes])=>modes.length===checked.length&&modes.every(mode=>checked.includes(mode)));
-      const mode=combination?.[0]||(prior?.mode==='Multimodal'?'Multimodal':'Unknown');
-      return {name:val('portName'),mode,basis:prior?.basis||'Unknown',km:num('km'),country:val('country'),via:val('via'),lat:num('portlat'),lon:num('portlon')};
+      const mode=combination?.[0]||(retained.mode==='Multimodal'?'Multimodal':'Unknown');
+      return {...retained,name,mode,basis:retained.basis||'Unknown',km:km===''?null:Number(km)};
     });
     const newTerminal=current==='new'?{...previous.newTerminal,name:val('newName'),country:val('newCountry')}:undefined;
     return {caseId:newTerminal?undefined:current,newTerminal,gateways,direction:val('direction'),distanceClass:val('distanceClass'),teu:getNumber(data,'teu'),
