@@ -22,9 +22,10 @@ export function compareCases(left,right,median) {
     ['Development direction',known(left.direction,directions),known(right.direction,directions)],
     ['Is it a dry-port?',known(left.assessment,judgments),known(right.assessment,judgments)]
   ];
-  const compared=vars.filter(([,a,b])=>a!==null&&b!==null);
-  const same=compared.filter(([,a,b])=>a===b).map(([label])=>label);
-  const different=compared.filter(([,a,b])=>a!==b).map(([label])=>label);
+  const compared=vars.filter(([,a,b])=>a!==null&&b!==null)
+    .map(([label,left,right])=>({label,left,right}));
+  const same=compared.filter(item=>item.left===item.right);
+  const different=compared.filter(item=>item.left!==item.right);
   return {same,different,compared:compared.length,score:compared.length?same.length/compared.length:null};
 }
 

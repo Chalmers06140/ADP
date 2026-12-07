@@ -7,6 +7,8 @@ import {bindDataControls,dataControls} from './admin-data.js';
 const order=(rows,cases)=>[...rows].sort((a,b)=>cases.findIndex(c=>c.id===a.caseId)-cases.findIndex(c=>c.id===b.caseId));
 const seaportLabel='Seaport(s) connected to the dry port';
 const distanceLabel='Qualitative appreciation of distance';
+const assessmentAnswers={Yes:'Dry port',No:'Not a dry port',Borderline:'Borderline dry port'};
+const pairAnswer=(label,value)=>label==='Is it a dry-port?'?assessmentAnswers[value]:value;
 const gatewayCell=row=>row.gateways.map(port=>port.name).join('\n');
 const distanceCell=row=>row.gateways.map(port=>`${row.gateways.length>1?`${port.name} · `:''}${gatewayLabel(port)}`).join('\n');
 const distanceClassCell=row=>row.distanceClass&&row.distanceClass!=='Unknown'?row.distanceClass:'Not reported';
@@ -21,17 +23,22 @@ function pairExtremes(state,median) {
   const best=ranked[0]?.score,worst=ranked.at(-1)?.score;
   const tied=ranked.length>0&&best===worst;
   function panel(label,pairs,detail,showDifferences=false) {
-    const list=items=>`<ul class="atlas-list pair-list">${items.map(pair=>`<li><span><strong>${esc(name(pair.left))} &amp; ${esc(name(pair.right))}</strong><small>${esc((showDifferences?pair.different:pair.same).join(' · ')||'No variables match')}</small></span>${pill(`${pair.same.length} of ${pair.compared} match`,'neutral')}</li>`).join('')}</ul>`;
+    const list=items=>`<ul class="atlas-list pair-list">${items.map(pair=>{
+      const answers=showDifferences?pair.different.map(({label,left,right})=>`${pairAnswer(label,left)} vs ${pairAnswer(label,right)}`)
+        :pair.same.map(({label,left})=>pairAnswer(label,left));
+      return `<li><span><strong>${esc(name(pair.left))} &amp; ${esc(name(pair.right))}</strong><small>${esc(answers.join(' · ')||'No shared answers')}</small></span>${pill(`${pair.same.length} of ${pair.compared} match`,'neutral')}</li>`;
+    }).join('')}</ul>`;
     return `<section class="panel inner">
       <div class="panel-heading"><h2>${label}</h2><p>${detail}</p></div>
       ${list(pairs.slice(0,5))}
       ${pairs.length>5?`<details class="coords"><summary>Show ${pairs.length-5} more tied pairs</summary>${list(pairs.slice(5))}</details>`:''}
     </section>`;
   }
-  const extremes=ranked.length?`<div class="profile-layout">${panel(tied?'Comparable pairs':'Most in common',ranked.filter(pair=>pair.score===best),tied?'These pairs share the same match rate.':'The fields shown under each pair are the ones that match.')}${tied?'':panel('Most different',ranked.filter(pair=>pair.score===worst).sort(mostDissimilar),'The fields shown under each pair are the ones that differ.',true)}</div>`:'<p class="notice">The ranking appears when two cases have at least two comparable variables.</p>';
-  const columns=['Dry port',seaportLabel,'Distance (km)',distanceLabel,'Development direction','Annual throughput','Annual TEU class','Is it a dry-port?','Advantages and disadvantages'];
+  const extremes=ranked.length?`<div class="profile-layout">${panel(tied?'Comparable pairs':'Most in common',ranked.filter(pair=>pair.score===best),tied?'These pairs share the same match rate.':'The answers shown are shared by both cases.')}${tied?'':panel('Most different',ranked.filter(pair=>pair.score===worst).sort(mostDissimilar),'Each difference follows the order of the case names.',true)}</div>`:'<p class="notice">The ranking appears when two cases have at least two comparable variables.</p>';
+  const teuClassLabel=median===null?'Annual TEU class':`Annual TEU class (Median = ${formatNumber(median)})`;
+  const columns=['Dry port',seaportLabel,'Distance (km)',distanceLabel,'Development direction','Annual throughput',teuClassLabel,'Is it a dry-port?','Advantages and disadvantages'];
   return extremes+`<section class="panel inner admin-intake">
-    <div class="panel-heading"><h2>Case profiles</h2><p>${median===null?'A TEU split will appear once throughput is reported.':`Median annual throughput · ${formatNumber(median)} TEU`}</p></div>
+    <div class="panel-heading"><h2>Case profiles</h2>${median===null?'<p>A TEU split will appear once throughput is reported.</p>':''}</div>
     <div class="table-wrap"><table class="data-table profiles"><thead><tr>${columns.map(label=>`<th scope="col">${esc(label)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr><th scope="row"><button class="mini-action" data-map="${row.caseId}">${esc(name(row.caseId))}</button></th>${[gatewayCell(row),distanceCell(row),distanceClassCell(row),row.direction,throughput(row),throughputClass(row.teu,median),row.assessment].map(value=>`<td>${htmlLines(value)}</td>`).join('')}<td><details class="coords"><summary>Read observations</summary><p><strong>Advantages</strong><br>${htmlLines(row.advantages)}</p><p><strong>Disadvantages</strong><br>${htmlLines(row.disadvantages)}</p></details></td></tr>`).join('')||`<tr><td colspan="${columns.length}">Awaiting submissions</td></tr>`}</tbody></table></div>${matchRules}
   </section>`;
 }
@@ -55,21 +62,14 @@ function themesView(root,state,highlight) {
   const open=state.themeDetail;
   const lookup=open?all[open.theme]:null;
   const contributors=lookup?rows.filter(row=>lookup.caseIds.includes(row.caseId)&&(!open.id||row.caseId===open.id)):[];
-  const heading=title('Services, advantages & disadvantages','See what each dry port provides and what the groups say about the benefits and drawbacks.',pill(`${rows.length} of ${cases.length} submitted`));
+  const heading=title('Services, advantages & disadvantages','See what each dry port provides and what the groups say about the benefits and drawbacks.');
   if (!rows.length) {
     root.onclick=null;
     root.onchange=null;
     root.innerHTML=heading+'<section class="panel empty">The matrix appears after the groups submit their cases.</section>';
     return;
   }
-  const bars=(field,cls='')=>{
-    const selected=all.map((item,i)=>({...item,i})).filter(item=>item.field===field).sort((a,b)=>b.caseIds.length-a.caseIds.length||a.theme.localeCompare(b.theme));
-    return `<h3>${field}</h3><div class="bars">${selected.map(t=>{
-      const n=rows.filter(row=>t.caseIds.includes(row.caseId)).length;
-      return `<button class="bar ${cls}" data-theme="${t.i}" type="button"><span>${esc(t.theme)}</span><strong>${n}</strong><span class="track" aria-hidden="true"><i style="width:${100*n/Math.max(1,rows.length)}%"></i></span></button>`;
-    }).join('')||'<span class="muted">No imported themes.</span>'}</div>`;
-  };
-  root.innerHTML=heading+`<div class="theme-layout"><section class="panel inner"><div class="panel-heading matrix-heading"><div><h2>${matrixLabel}</h2><p>${matrixField==='Services'?'Mode checkmarks come from the reported seaport connections. Open a checkmark to see the details.':'Open a column or checkmark to read the reported details.'}</p></div><label class="field">Matrix variable<select id="matrix-variable">${[...fields,'All'].map(field=>option(field,field==='All'?'All variables':field,matrixField===field)).join('')}</select></label></div>${matrix.length?`<div class="table-wrap"><table class="data-table matrix"><thead><tr><th scope="col">Terminal</th>${matrix.map(t=>`<th scope="col">${matrixField==='All'||t.field==='Mode access'?`<small>${t.field}</small>`:''}<button class="mini-action" data-theme="${t.i}">${esc(t.theme)}</button></th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr><th scope="row">${esc(getCase(row.caseId,cases).name)}</th>${matrix.map(t=>`<td>${t.caseIds.includes(row.caseId)?`<button type="button" data-theme="${t.i}" data-id="${row.caseId}" aria-label="Read ${esc(t.theme)} for ${esc(getCase(row.caseId,cases).name)}">✓</button>`:'<span aria-label="Not reported">–</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="compact-note">✓ Reported · – Not reported</p>`:'<p class="empty">No themes have been added for this variable.</p>'}</section><section class="panel inner"><div class="panel-heading"><h2>Advantages and disadvantages</h2><p>Number of submitted cases that mention each theme.</p></div>${bars('Advantages')}${bars('Disadvantages','negative')}</section></div>`+
+  root.innerHTML=heading+`<section class="panel inner"><div class="panel-heading matrix-heading"><div><h2>${matrixLabel}</h2><p>${matrixField==='Services'?'Mode checkmarks come from the reported seaport connections. Open a checkmark to see the details.':'Open a column or checkmark to read the reported details.'}</p></div><label class="field">Matrix variable<select id="matrix-variable">${[...fields,'All'].map(field=>option(field,field==='All'?'All variables':field,matrixField===field)).join('')}</select></label></div>${matrix.length?`<div class="table-wrap"><table class="data-table matrix"><thead><tr><th scope="col">Terminal</th>${matrix.map(t=>`<th scope="col">${matrixField==='All'||t.field==='Mode access'?`<small>${t.field}</small>`:''}<button class="mini-action" data-theme="${t.i}">${esc(t.theme)}</button></th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr><th scope="row">${esc(getCase(row.caseId,cases).name)}</th>${matrix.map(t=>`<td>${t.caseIds.includes(row.caseId)?`<button type="button" data-theme="${t.i}" data-id="${row.caseId}" aria-label="Read ${esc(t.theme)} for ${esc(getCase(row.caseId,cases).name)}">✓</button>`:'<span aria-label="Not reported">–</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="compact-note">✓ Reported · – Not reported</p>`:'<p class="empty">No themes have been added for this variable.</p>'}</section>`+
     (lookup?`<section class="panel inner detail-drawer" id="theme-detail" tabindex="-1"><div class="panel-head"><h2>${esc(lookup.theme)}</h2>${contributors.length?button('Highlight cases on map','id="theme-map"'):''}</div><dl>${contributors.map(row=>`<dt>${esc(getCase(row.caseId,cases).name)}</dt><dd>${esc(lookup.field==='Mode access'?row.gateways.filter(port=>connectionModes(port.mode).includes(lookup.theme)).map(port=>`${port.name} · ${port.mode}`).join('\n'):row[lookup.field.toLowerCase()]||'No wording reported')}</dd>`).join('')}</dl></section>`:'');
   root.onchange=e=>{
     if (e.target.id!=='matrix-variable') return;
@@ -113,7 +113,7 @@ function copyText(rows,cases) {
 function renderAdmin(root,state,refresh,go) {
   const {cases}=state;
   const rows=order(state.submissions,cases);
-  root.innerHTML=title('TA controls','Manage the seminar’s submissions and prepare the qualitative comparison.',pill(`${rows.length} of ${cases.length} submitted`))+
+  root.innerHTML=title('TA controls','Manage the seminar’s submissions and prepare the qualitative comparison.')+
   `<div class="admin-layout"><section class="panel inner"><div class="panel-head"><h2>Import groupings</h2>${button('Copy qualitative responses','id="copy-responses"','small')}</div><label class="field">Paste the returned grouping table<textarea id="theme-import" placeholder='[{"field":"Services","theme":"Customs clearance","caseIds":["metroport"]}]'>${esc(state.importText??(state.themes.length?JSON.stringify(state.themes,null,2):''))}</textarea></label><p class="hint">Paste JSON or a tab-separated table with the columns Field, Theme and Case IDs.</p><div class="inline-actions">${button('Preview import','id="preview-import"','primary')}</div><p id="admin-status" class="status" role="status"></p><details class="coords" id="copy-details"><summary>View text for ChatGPT</summary><label class="field">Qualitative responses<textarea readonly id="qualitative-text">${esc(copyText(rows,cases))}</textarea></label></details></section><section class="panel inner"><h2>Grouping preview</h2><div id="admin-preview" class="admin-preview" aria-live="polite"></div>${button('Show on dashboard','id="publish-themes" disabled','primary')}</section></div>
   <section class="panel inner admin-intake"><div class="panel-head"><h2>Class submissions</h2>${pill(state.accepting?'Open':'Closed',state.accepting?'':'warn')}</div><div class="inline-actions">${button(state.accepting?'Close submissions':'Open submissions','id="toggle-intake"')}${button('Copy student link','id="copy-link"')}${button('Download responses','id="download"','small')}</div><p class="status" id="intake-status" role="status"></p><details class="coords"><summary>Manage individual cases</summary><ul class="atlas-list">${rows.map(row=>`<li><div class="panel-head"><span>${esc(getCase(row.caseId,cases).name)}${row.public?'':' · TA only'}</span>${button('Reopen',`data-reopen="${row.caseId}"`,'danger small')}</div></li>`).join('')||'<li>No submissions yet.</li>'}</ul></details></section>`+dataControls;
   bindDataControls(root,state,refresh,go);
@@ -181,7 +181,6 @@ export async function showDashboard(root,{admin=false}={}) {
     if (paint && current==='map') map?.update();
     if (paint && (current==='compare'||current==='themes')) go(current);
     if (paint && current==='admin') {
-      const count=root.querySelector('.title-actions .pill');if (count) count.textContent=`${state.submissions.length} of ${state.cases.length} submitted`;
       const copyBox=root.querySelector('#qualitative-text');if (copyBox) copyBox.value=copyText(state.submissions,state.cases);
     }
   }
