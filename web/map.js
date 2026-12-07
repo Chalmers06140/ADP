@@ -1,6 +1,6 @@
-import {directions,modes} from './data.js';
+import {directions} from './data.js';
 import {getCase,esc,title,pill,button,gatewayLabel,throughput,option,assetURL,publicFormUrl} from './ui.js';
-import {mainPort,matches} from './similarity.js';
+import {medianThroughput,similarCases} from './similarity.js';
 
 const colors=['#126c62','#aa642b','#5b66a8','#8e547a','#577b80'];
 let shapeCache;
@@ -39,22 +39,21 @@ function worldShapes(topo) {
 function coordinate(lat,lon) {return Number.isFinite(lat)&&Number.isFinite(lon)?[lat,lon]:null;}
 function terminalPoint(c,item) {return coordinate(item?.terminalPin.lat,item?.terminalPin.lon)||coordinate(c.lat,c.lon);}
 const textNode=(text,cls)=>Object.assign(document.createElement('span'),{className:cls||'',textContent:text});
-const legends={direction:directions,mode:modes,gateway:['One seaport','Multiple seaports']};
+const legends={direction:directions,gateway:['One seaport','Multiple seaports']};
 const values=(key,row)=>{
   if (!row) return null;
   if (key==='direction') return row.direction;
-  if (key==='mode') return mainPort(row).mode;
   if (key==='gateway') return row.gateways.length>1?'Multiple seaports':'One seaport';
 };
 
 export function createMap(root,state,onCompare) {
   const L=globalThis.L;
   const {mapSelected:selected,mapColor:colour}=state;
-  let focused=selected||'', colorBy=colour||'direction', lens='Same variables';
-  root.innerHTML=title('World atlas','Select an inland terminal to explore its gateway connections.',`<span id="submission-count">${pill(`${state.submissions.length} of ${state.cases.length} submitted`)}</span>${button('Copy student link','data-atlas="link"')}`)+
+  let focused=selected||'', colorBy=colour||'direction';
+  root.innerHTML=title('Locations of dry port cases','Select an inland terminal to explore its gateway connections.',`<span id="submission-count">${pill(`${state.submissions.length} of ${state.cases.length} submitted`)}</span>${button('Copy student link','data-atlas="link"')}`)+
     `<div class="map-layout"><section class="panel map-frame" aria-label="World map of seminar terminals">
       <div id="atlas-map" aria-label="Interactive map. All terminals are also listed alongside."></div>
-      <div class="map-toolbar"><label>Colour by <select id="map-colour" class="filter">${[['direction','Development direction'],['mode','Gateway mode'],['gateway','Number of seaports'],...(state.highlightTheme?[['theme','Selected theme']]:[])].map(([key,label])=>option(key,label,key===colorBy)).join('')}</select></label>${button('World overview','data-atlas="reset"','small')}</div><div class="map-legend" id="map-legend"></div>
+      <div class="map-toolbar"><label>Colour by <select id="map-colour" class="filter">${[['direction','Development direction'],['gateway','Number of seaports'],...(state.highlightTheme?[['theme','Selected theme']]:[])].map(([key,label])=>option(key,label,key===colorBy)).join('')}</select></label>${button('World overview','data-atlas="reset"','small')}</div><div class="map-legend" id="map-legend"></div>
     </section><aside class="panel inner" id="map-sidebar"></aside></div><p class="compact-note">Basemap: Natural Earth / World Atlas. Pins are approximate. Dashed connectors show the reported links schematically.</p>`;
   const map=L.map(root.querySelector('#atlas-map'),{minZoom:1,maxZoom:12,zoomSnap:.25,zoomDelta:.75,worldCopyJump:false,preferCanvas:true,attributionControl:false,maxBounds:[[-85,-205],[85,205]],maxBoundsViscosity:.7});
   L.control.attribution({prefix:false}).addAttribution('Natural Earth / World Atlas').addTo(map);
@@ -101,17 +100,20 @@ export function createMap(root,state,onCompare) {
       circle.on('click',()=>open(c.id));
     }
     const c=getCase(focused,state.cases), data=find(focused), point=c&&terminalPoint(c,data);
-    if (point && data) for (const [index,p] of data.gateways.entries()) {
+    if (point && data) for (const p of data.gateways) {
       const end=coordinate(p.lat,p.lon);
       if (!end) continue;
-      const main=index===data.mainGateway;
-      L.polyline([point,end],{renderer:markerRenderer,weight:main?3.5:2.4,color:main?'#126c62':'#6e7777',dashArray:'7 7',opacity:.93,interactive:false}).addTo(marks);
-      L.circleMarker(end,{renderer:markerRenderer,radius:7,color:'white',weight:2,fillColor:'#b47632',fillOpacity:1}).addTo(marks).bindTooltip(textNode(p.name),{direction:'right',permanent:main,className:'port-label',offset:[3,0]});
-      const mid=[(point[0]+end[0])/2,(point[1]+end[1])/2];
-      if(main) L.tooltip({permanent:true,interactive:false,direction:'bottom',offset:[0,7],className:'route-label'}).setLatLng(mid).setContent(textNode(`${p.km===null?'Distance unknown':`${p.km.toLocaleString()} km`} · ${p.mode}`)).addTo(marks);
+      const onlyConnection=data.gateways.length===1;
+      const link=L.polyline([point,end],{renderer:markerRenderer,weight:3,color:'#126c62',dashArray:'7 7',opacity:.93,interactive:!onlyConnection}).addTo(marks);
+      L.circleMarker(end,{renderer:markerRenderer,radius:7,color:'white',weight:2,fillColor:'#b47632',fillOpacity:1}).addTo(marks).bindTooltip(textNode(p.name),{direction:'right',permanent:onlyConnection,className:'port-label',offset:[3,0]});
+      const label=textNode(gatewayLabel(p));
+      if (onlyConnection) {
+        const mid=[(point[0]+end[0])/2,(point[1]+end[1])/2];
+        L.tooltip({permanent:true,interactive:false,direction:'bottom',offset:[0,7],className:'route-label'}).setLatLng(mid).setContent(label).addTo(marks);
+      } else link.bindTooltip(label,{sticky:true,className:'route-label'});
     }
     const items=focused?['Inland terminal','Seaport','Dashed line: reported connection']:palette;
-    root.querySelector('#map-legend').innerHTML=items.map((name,i)=>`<span class="legend-item"><span class="dot ${focused&&i===1?'gateway-pin':''}" ${focused?'':`style="--dot:${themeMode&&i===1?'#96a8aa':colors[i]}"`}></span>${esc(name)}</span>`).join('')+(!focused?'<span class="legend-item"><span class="dot hollow"></span>Awaiting entry</span>':'');
+    root.querySelector('#map-legend').innerHTML=items.map((name,i)=>`<span class="legend-item"><span class="dot ${focused&&i===1?'gateway-pin':''}" ${focused?'':`style="--dot:${themeMode&&i===1?'#96a8aa':colors[i]}"`}></span>${esc(name)}</span>`).join('');
   }
   function panel() {
     const c=getCase(focused,state.cases), row=find(focused);
@@ -121,9 +123,9 @@ export function createMap(root,state,onCompare) {
     }
     sidebar.innerHTML=`<div class="panel-head"><h2>${esc(c.name)}</h2>${pill(row?'Submitted':'Awaiting entry',row?'':'neutral')}</div><div class="muted">${esc(c.country)}</div>`+
       (!row?'<p class="compact-note">Case details appear here after the group submits.</p>':`
-      <div class="case-details"><section><h3>Gateway connections</h3><ul>${row.gateways.map((p,i)=>`<li><strong>${esc(p.name)}</strong>${i===row.mainGateway?' · Main':''}<br>${esc(p.mode)} · ${esc(gatewayLabel(p))}${p.country&&p.country.toLowerCase()!==c.country.toLowerCase()?` · Cross-border (${esc(p.country)})`:''}${p.via?`<br>Via ${esc(p.via)}`:''}${p.lat===null?'<br>Gateway pin pending':''}</li>`).join('')}</ul></section>
-      <dl class="kv"><dt>Development direction</dt><dd>${esc(row.direction)}</dd><dt>Annual throughput</dt><dd>${esc(throughput(row))}</dd><dt>Group dry-port assessment</dt><dd><strong>${esc(row.assessment)}</strong> · ${esc(row.why)}</dd></dl>
-      <section><h3>Find similar cases</h3><label class="field">Similarity lens<select id="lens">${['Same variables','Connections','Services','Combined'].map(x=>option(x,x,x===lens)).join('')}</select></label><div class="match-list">${matches(row,state.submissions,state.themes,lens).map(match=>`<button type="button" class="btn small" data-match="${match.caseId}"><span>${esc(getCase(match.caseId,state.cases).name)}<small>${esc(match.same?`${match.same.length} of ${match.compared} variables match · ${match.same.join(', ')}`:match.explanation.join(' · ')||'Comparable gateway structure')}</small></span></button>`).join('')||'<span class="compact-note">More comparable case information is needed.</span>'}</div><p class="compact-note">${lens==='Same variables'?'Ranked by number of matching variables. Missing values are skipped.':lens==='Services'&&!state.themes.some(t=>t.field==='Services')?'Matches currently use the groups’ exact service wording.':'Matches use shared, reported information.'}</p></section></div>`);
+      <div class="case-details"><section><h3>Seaport(s) connected to the dry port</h3><ul>${row.gateways.map(p=>`<li><strong>${esc(p.name)}</strong><br>${esc(gatewayLabel(p))}${p.country&&p.country.toLowerCase()!==c.country.toLowerCase()?` · Cross-border (${esc(p.country)})`:''}${p.via?`<br>Via ${esc(p.via)}`:''}${p.lat===null?'<br>Gateway pin pending':''}</li>`).join('')}</ul></section>
+      <dl class="kv"><dt>Development direction</dt><dd>${esc(row.direction)}</dd><dt>Qualitative appreciation of distance</dt><dd>${esc(row.distanceClass&&row.distanceClass!=='Unknown'?row.distanceClass:'Not reported')}</dd><dt>Annual throughput</dt><dd>${esc(throughput(row))}</dd><dt>Is it a dry-port?</dt><dd><strong>${esc(row.assessment)}</strong> · ${esc(row.why)}</dd></dl>
+      <section><h3>Similar cases</h3><div class="match-list">${similarCases(row,state.submissions,medianThroughput(state.submissions)).map(match=>`<button type="button" class="btn small" data-match="${match.caseId}"><span>${esc(getCase(match.caseId,state.cases).name)}<small>${esc(`${match.same.length} of ${match.compared} variables match · ${match.same.join(', ')}`)}</small></span></button>`).join('')||'<span class="compact-note">No matching cases with at least two comparable variables.</span>'}</div></section></div>`);
   }
   function update() {root.querySelector('#submission-count').innerHTML=pill(`${state.submissions.length} of ${state.cases.length} submitted`);layer();panel();}
   root.onclick=e=>{
@@ -135,7 +137,6 @@ export function createMap(root,state,onCompare) {
   };
   root.onchange=e=>{
     if (e.target.id==='map-colour') {colorBy=e.target.value;state.mapColor=colorBy;update();}
-    if (e.target.id==='lens') {lens=e.target.value;panel();root.querySelector('#lens')?.focus();}
   };
   if (selected) open(selected); else all();
   return {update,destroy(){active=false;map.remove();}};

@@ -1,4 +1,4 @@
-import {gateways,modes,bases,directions,judgments} from './data.js';
+import {gateways,modes,bases,directions,judgments,distanceClasses} from './data.js';
 import {api,esc,option,choices,title,button,pill,status, getCase, terminalCatalog, publicDashboardUrl} from './ui.js';
 
 const memory=new Map();
@@ -9,10 +9,10 @@ function select(label,name,items,value,placeholder) {return `<label class="field
 function area(label,name,value='',max=1200,attr='') {return `<label class="field">${label}<textarea name="${name}" maxlength="${max}" ${attr}>${esc(value)}</textarea></label>`;}
 function numeric(label,name,value,min,max,step='1') {return input(label,name,value,`type="number" min="${min}" max="${max}" step="${step}"`);}
 function locationFields(prefix,pin) {return numeric('Latitude',`${prefix}lat`,pin?.lat,-90,90,'any')+numeric('Longitude',`${prefix}lon`,pin?.lon,-180,180,'any');}
-function gatewayRow(port,i,main) {
+function gatewayRow(port,i) {
   const index=i+1;
-  return `<section class="gateway" data-port><div class="gateway-head"><strong>Seaport ${index}</strong><label><input type="radio" name="mainGateway" value="${i}" ${main===i?'checked':''} aria-label="Use seaport ${index} as main gateway"> Main gateway</label>${i?button('Remove',`data-remove="${i}" aria-label="Remove seaport ${index}"`,'small'):''}</div>
-  <div class="field-grid">${input('Seaport name','portName',port.name,'list="known-ports" maxlength="120" required placeholder="Search or enter a name"')}${numeric('Distance (km)','km',port.km,0,30000,'any')}${select('Gateway mode','mode',modes,port.mode,'Select mode')}${select('Distance basis','basis',bases,port.basis,'Select basis')}</div>
+  return `<section class="gateway" data-port><div class="gateway-head"><strong>Seaport ${index}</strong>${i?button('Remove',`data-remove="${i}" aria-label="Remove seaport ${index}"`,'small'):''}</div>
+  <div class="field-grid">${input('Seaport name','portName',port.name,'list="known-ports" maxlength="120" required placeholder="Search or enter a name"')}${numeric('Distance (km)','km',port.km,0,30000,'any')}${select('Mode(s)','mode',port.mode==='Multimodal'?[...modes,'Multimodal']:modes,port.mode,'Select mode or combination')}${select('Distance basis','basis',bases,port.basis,'Select basis')}</div>
   <details${port.via?' open':''}><summary>Optional corridor details</summary><div class="field-grid">${input('Gateway country','country',port.country,'maxlength="80"')}${input('Border crossing or transfer point','via',port.via,'maxlength="120"')}${locationFields('port',port)}</div></details></section>`;
 }
 function getNumber(form,name) {
@@ -38,7 +38,7 @@ export async function showForm(root) {
       return {name:val('portName'),mode:val('mode'),basis:val('basis'),km:num('km'),country:val('country'),via:val('via'),lat:num('portlat'),lon:num('portlon')};
     });
     const newTerminal=current==='new'?{name:val('newName'),country:val('newCountry'),lat:getNumber(data,'terminallat'),lon:getNumber(data,'terminallon')}:undefined;
-    return {caseId:newTerminal?undefined:current,newTerminal,gateways,mainGateway:getNumber(data,'mainGateway')??0,direction:val('direction'),teu:getNumber(data,'teu'),year:getNumber(data,'year'),
+    return {caseId:newTerminal?undefined:current,newTerminal,gateways,direction:val('direction'),distanceClass:val('distanceClass'),teu:getNumber(data,'teu'),
       services:val('services'),advantages:val('advantages'),disadvantages:val('disadvantages'),assessment:val('assessment'),why:val('why'),
       terminalPin:{lat:getNumber(data,'terminallat'),lon:getNumber(data,'terminallon')}};
   };
@@ -55,14 +55,16 @@ export async function showForm(root) {
         ${current==='new'?`<section class="panel inner case-picker"><div class="field-grid">${input('New terminal name','newName',data.newTerminal?.name,'maxlength="120" required')}${input('Country','newCountry',data.newTerminal?.country,'maxlength="80" required')}</div></section>`:''}
         <datalist id="known-ports">${gateways.map(port=>`<option value="${esc(port.name)}">${esc(port.country)}</option>`).join('')}</datalist>
         <div class="form-columns"><section class="panel inner stack" aria-labelledby="connections-title"><h2 id="connections-title">Connections and scale</h2>
-          <div class="stack">${ports.map((p,i)=>gatewayRow(p,i,data.mainGateway??0)).join('')}${ports.length<8?`<div>${button('Add a seaport','id="add-gateway"')}</div>`:''}</div>
+          <div class="stack"><h3>Seaport(s) connected to the dry port</h3>${ports.map((p,i)=>gatewayRow(p,i)).join('')}${ports.length<8?`<div>${button('Add a seaport','id="add-gateway"')}</div>`:''}</div>
           ${select('Development direction','direction',directions,data.direction,'Select development direction')}
-          <div class="field-grid">${numeric('Annual throughput (TEU)','teu',data.teu,0,50000000)}${numeric('Reporting year','year',data.year,1900,new Date().getFullYear()+1)}</div>
-          <p class="hint">Enter reported throughput and its year. Leave both blank if unavailable.</p>
+          ${select('Qualitative appreciation of distance','distanceClass',distanceClasses,data.distanceClass,'Select a distance class')}
+          <p class="hint">Considering the reported seaport connections and the corridor context, would you describe the dry port as close, mid-range or distant?</p>
+          ${numeric('Annual throughput (TEU)','teu',data.teu,0,50000000)}
+          <p class="hint">Enter a whole number of TEU. Leave it blank if unavailable.</p>
           <details class="coords"${current==='texas'||current==='new'?' open':''}><summary>${current==='texas'?'Add the Texas terminal location if known':'Optional terminal coordinates'}</summary><div class="field-grid">${locationFields('terminal',data.terminalPin)}</div></details>
         </section><section class="panel inner stack" aria-labelledby="assessment-title"><h2 id="assessment-title">Services and assessment</h2>
           ${area('Services provided','services',data.services,1200,'placeholder="One point per line"')}${area('Advantages','advantages',data.advantages,1200,'placeholder="One point per line"')}${area('Disadvantages','disadvantages',data.disadvantages,1200,'placeholder="One point per line"')}
-          ${select('Is it a dry port?','assessment',judgments,data.assessment,'Select your assessment')}${area('Why?','why',data.why,360,'required placeholder="Give the strongest reason from your case"')}
+          ${select('Is it a dry-port?','assessment',judgments,data.assessment,'Select your assessment')}${area('Why?','why',data.why,360,'required placeholder="Give the strongest reason from your case"')}
         </section></div><div class="form-bottom"><p class="status" id="form-status" role="status">${cached.saved?'Your response has been submitted. You can update it on this device.':''}</p><button class="btn primary" type="submit">${cached.saved?'Update case':'Submit case'}</button></div></form>`:'');
   }
   root.addEventListener('change',e=>{
@@ -79,8 +81,6 @@ export async function showForm(root) {
     else {
       const i=Number(action.dataset.remove);
       draft.gateways.splice(i,1);
-      if (draft.mainGateway===i) draft.mainGateway=0;
-      else if (draft.mainGateway>i) draft.mainGateway-=1;
     }
     keep(current,{...read(current),draft});render();
   });
