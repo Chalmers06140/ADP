@@ -11,3 +11,7 @@
 .pair-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 5px}.pair-list small{display:block;color:var(--muted);margin-top:4px}
 .profiles thead th{white-space:normal;min-width:122px}
 .profiles td{overflow-wrap:anywhere}
+.transport-modes{padding:0;border:0;margin:12px 0 0;min-width:0}
+.transport-modes legend{padding:0;margin-bottom:5px;font-size:.9rem;font-weight:670}
+.transport-modes label{display:flex;align-items:center;gap:4px;cursor:pointer}
+.transport-modes input{accent-color:var(--teal)}
