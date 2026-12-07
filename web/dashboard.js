@@ -1,6 +1,6 @@
 import {fields} from './data.js';
 import {api,getCase,esc,htmlLines,option,button,pill,title,throughput,gatewayLabel,copy,status,terminalCatalog,publicFormUrl,privateDashboardUrl} from './ui.js';
-import {mainPort,countMatches} from './similarity.js';
+import {mainPort,countMatches,comparisonVariables} from './similarity.js';
 import {createMap} from './map.js';
 import {bindDataControls,dataControls} from './admin-data.js';
 
@@ -13,51 +13,90 @@ function comparator(root,state,openMap) {
   if (!getCase(state.a,cases)) state.a=rows[0]?.caseId||cases[0].id;
   if (!getCase(state.b,cases)) state.b=rows[1]?.caseId||cases[1].id;
   const a=rows.find(r=>r.caseId===state.a),b=rows.find(r=>r.caseId===state.b);
-  const specs=[['Seaports',gatewayCell],['Distance and mode',distanceCell],['Development direction',r=>r.direction],['Annual throughput',throughput],['Role in the corridor',r=>r.role],['Services',r=>r.services],['Advantages',r=>r.advantages],['Disadvantages',r=>r.disadvantages],['Dry-port assessment',r=>`${r.assessment} · ${r.why}`]];
+  const specs=[['Seaports',gatewayCell],['Distance and mode',distanceCell],['Development direction',r=>r.direction],['Annual throughput',throughput],['Services',r=>r.services],['Advantages',r=>r.advantages],['Disadvantages',r=>r.disadvantages],['Dry-port assessment',r=>`${r.assessment} · ${r.why}`]];
   let body;
   if (state.allCases) {
-    const badge='Terminal';
-    const known=row=>{const port=mainPort(row);return port?.km!=null&&port.basis===state.basis;};
-    const sorted=state.sort==='distance'?[...cases].sort((x,y)=>{
-      const a=rows.find(r=>r.caseId===x.id),b=rows.find(r=>r.caseId===y.id);
-      return (known(a)?mainPort(a).km:Infinity)-(known(b)?mainPort(b).km:Infinity)||x.name.localeCompare(y.name);
-    }):cases;
-    body=`<div class="panel inner"><div class="toolbar"><label class="field">Sort cases<select id="case-sort">${option('assigned','Assigned order',state.sort!=='distance')}${option('distance','Main gateway distance',state.sort==='distance')}</select></label>${state.sort==='distance'?`<label class="field">Measurement basis<select id="distance-basis">${['Rail route','Road route','Water route','Combined route','Straight line'].map(x=>option(x,x,state.basis===x)).join('')}</select></label>`:''}</div><div class="table-wrap"><table class="data-table"><thead><tr>${[badge,'Main gateway','Mode','Distance','Development','Annual throughput','Assessment'].map(x=>`<th scope="col">${x}</th>`).join('')}</tr></thead><tbody>${sorted.map(c=>{
-      const row=rows.find(r=>r.caseId===c.id), p=mainPort(row);
-      return `<tr><th scope="row"><button class="mini-action" data-map="${c.id}">${esc(c.name)}</button></th>${(row?[p.name,p.mode,gatewayLabel(p),row.direction,throughput(row),row.assessment]:['Awaiting entry','','','','','']).map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`;
-    }).join('')}</tbody></table></div></div>`;
+    body=allCasesTable(state);
   } else {
     const match=a&&b&&a.caseId!==b.caseId?countMatches(a,b,state.themes):null;
     const matchSummary=match?`<section class="panel inner admin-intake"><h2>${match.same.length} of ${match.compared} comparable variables match</h2><p class="hint">${match.same.length?esc(match.same.join(' · ')):'These cases have no matching variables in the reported fields.'}</p><details class="coords"><summary>How matches are counted</summary><p>Gateway distance and TEU count as matches when the smaller value is at least 90% of the larger one. Distance must share a measurement basis and throughput must share a reporting year. Services match when the reported categories or entries are the same. Missing information is skipped.</p></details></section>`:'';
     body=`<section class="panel inner"><div class="compare-controls"><label class="field">Case A<select id="first-case">${caseOptions(state.a,rows,cases)}</select></label><label class="field">Case B<select id="second-case">${caseOptions(state.b,rows,cases)}</select></label></div><div class="table-wrap"><table class="data-table compare-grid"><thead><tr><th scope="col">Criterion</th><th scope="col"><button class="mini-action" data-map="${state.a}">${esc(getCase(state.a,cases).name)}</button></th><th scope="col"><button class="mini-action" data-map="${state.b}">${esc(getCase(state.b,cases).name)}</button></th></tr></thead><tbody>${specs.map(([label,read])=>`<tr><th scope="row">${esc(label)}</th>${[a,b].map(row=>`<td>${row?htmlLines(read(row)):'<span class="muted">Awaiting entry</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`+matchSummary;
   }
-  root.innerHTML=title('Compare cases','Compare gateway connections, terminal services and the groups’ dry-port assessments.',button(state.allCases?'Two-case comparison':'All cases table','id="compare-mode"'))+body;
+  root.innerHTML=title('Compare cases','Compare gateway connections, terminal services and the groups’ dry-port assessments.',button(state.allCases?'Two-case comparison':'Multiple-case comparison','id="compare-mode"'))+body;
   root.onchange=e=>{
     const {id,value}=e.target;
     if (id==='first-case') state.a=value;
     else if (id==='second-case') state.b=value;
     else if (id==='case-sort') state.sort=value;
     else if (id==='distance-basis') state.basis=value;
-    else return;
+    else if (id==='reference-case') state.reference=value;
+    else if (e.target.name==='comparison-variable') {
+      state.selectedVariables=e.target.checked?[...state.selectedVariables,value]:state.selectedVariables.filter(key=>key!==value);
+    } else return;
     comparator(root,state,openMap);root.querySelector(`#${id}`)?.focus();
   };
   root.onclick=e=>{
     const action=e.target.closest('button');if (!action) return;
     if (action.id==='compare-mode') {state.allCases=!state.allCases;comparator(root,state,openMap);}
+    if (['all-variables','no-variables'].includes(action.id)) {
+      state.selectedVariables=action.id==='all-variables'?comparisonVariables.map(([key])=>key):[];
+      comparator(root,state,openMap);
+      root.querySelector(`#${action.id}`)?.focus();
+    }
     if (action.dataset.map) openMap(action.dataset.map);
   };
+}
+function allCasesTable(state) {
+  const {cases,submissions:rows,themes}=state;
+  const submissions=new Map(rows.map(row=>[row.caseId,row]));
+  if (!submissions.has(state.reference)) state.reference=cases.find(c=>submissions.has(c.id))?.id;
+  const reference=submissions.get(state.reference);
+  const selected=state.selectedVariables??=comparisonVariables.map(([key])=>key);
+  const sort=state.sort||'matches';
+  const entries=cases.map(c=>{
+    const row=submissions.get(c.id);
+    const match=reference&&row&&c.id!==state.reference?countMatches(reference,row,themes,selected):null;
+    return {c,row,port:mainPort(row),match};
+  });
+  const comparableDistance=port=>port?.km!=null&&port.basis===state.basis?port.km:Infinity;
+  if (sort==='distance') entries.sort((a,b)=>comparableDistance(a.port)-comparableDistance(b.port)||a.c.name.localeCompare(b.c.name));
+  if (sort==='matches') entries.sort((a,b)=>
+    Number(b.c.id===state.reference)-Number(a.c.id===state.reference)
+      || (b.match?.same.length??-1)-(a.match?.same.length??-1)
+      || (b.match?.compared??-1)-(a.match?.compared??-1));
+  const bases=['Rail route','Road route','Water route','Combined route','Straight line'];
+  return `<section class="panel inner">
+    <div class="toolbar comparison-toolbar">
+      <label class="field">Reference terminal<select id="reference-case" ${reference?'':'disabled'}>${reference?cases.filter(c=>submissions.has(c.id)).map(c=>option(c.id,c.name,c.id===state.reference)).join(''):option('','Awaiting submissions')}</select></label>
+      <label class="field">Sort cases<select id="case-sort">${[['matches','Most matches'],['assigned','Assigned order'],['distance','Main gateway distance']].map(([key,label])=>option(key,label,sort===key)).join('')}</select></label>
+      ${sort==='distance'?`<label class="field">Measurement basis<select id="distance-basis">${bases.map(basis=>option(basis,basis,state.basis===basis)).join('')}</select></label>`:''}
+    </div>
+    <fieldset class="match-criteria"><legend>Variables to match</legend><div class="criteria-options">${comparisonVariables.map(([key,label])=>`<label><input id="criterion-${key}" name="comparison-variable" type="checkbox" value="${key}" ${selected.includes(key)?'checked':''}> ${label}</label>`).join('')}</div>
+    <div class="inline-actions">${button('Select all','id="all-variables"','small')}${button('Clear','id="no-variables"','small')}<span class="compact-note" aria-live="polite">${selected.length} of ${comparisonVariables.length} selected</span></div></fieldset>
+    <details class="coords"><summary>How matches are counted</summary><p>Distance and annual TEU match when the smaller value is at least 90% of the larger one. Distances must use the same basis and TEU must come from the same reporting year. Seaports match when the lists contain the same ports. Services, advantages and disadvantages match when both cases have the same set of TA themes, or the same reported entries if either case has no theme assignments for that field. Missing or incomparable values are skipped.</p></details>
+    <div class="table-wrap match-table"><table class="data-table"><thead><tr>${['Terminal','Matches','Main gateway','Mode','Distance','Development','Annual throughput','Assessment'].map(label=>`<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${entries.map(({c,row,port,match})=>{
+      const isReference=c.id===state.reference;
+      const summary=isReference?'Reference case':!row?'Awaiting entry':!selected.length?'Select variables':!match?.compared?'No comparable values':`${match.same.length} of ${match.compared}`;
+      const matching=match?.same.length?`<small>${esc(match.same.join(' · '))}</small>`:'';
+      const facts=row?[port.name,port.mode,gatewayLabel(port),row.direction,throughput(row),row.assessment]:['','','','','',''];
+      return `<tr ${isReference?'class="is-current"':''}><th scope="row"><button class="mini-action" data-map="${c.id}">${esc(c.name)}</button></th><td class="match-count"><strong>${summary}</strong>${matching}</td>${facts.map(value=>`<td>${esc(value)}</td>`).join('')}</tr>`;
+    }).join('')}</tbody></table></div>
+  </section>`;
 }
 function themesView(root,state,highlight) {
   const all=state.themes;
   const {cases}=state;
   const rows=order(state.submissions,cases);
-  const service=all.map((t,i)=>({...t,i})).filter(t=>t.field==='Services');
+  const matrixField=state.matrixField||'Services';
+  const matrix=all.map((t,i)=>({...t,i})).filter(t=>matrixField==='All'||t.field===matrixField);
+  const matrixLabel=matrixField==='All'?'Themes matrix':`${matrixField} matrix`;
   const open=state.themeDetail;
   const lookup=open?all[open.theme]:null;
   const contributors=lookup?rows.filter(row=>lookup.caseIds.includes(row.caseId)&&(!open.id||row.caseId===open.id)):[];
   const heading=title('What the cases have in common','Grouped from student responses. Open a cell or theme to read the original wording.',pill(`${rows.length} of ${cases.length} submitted`));
   if (!all.length) {
     root.onclick=null;
+    root.onchange=null;
     root.innerHTML=heading+'<section class="panel empty">The themes dashboard appears after the TA imports the grouped responses.</section>';
     return;
   }
@@ -68,8 +107,15 @@ function themesView(root,state,highlight) {
       return `<button class="bar ${cls}" data-theme="${t.i}" type="button"><span>${esc(t.theme)}</span><strong>${n}</strong><span class="track" aria-hidden="true"><i style="width:${100*n/Math.max(1,rows.length)}%"></i></span></button>`;
     }).join('')||'<span class="muted">No imported themes.</span>'}</div>`;
   };
-  root.innerHTML=heading+`<div class="theme-layout"><section class="panel inner"><div class="panel-heading"><h2>Services matrix</h2><p>Select a reported service to read what the group wrote.</p></div><div class="table-wrap"><table class="data-table matrix"><thead><tr><th scope="col">Terminal</th>${service.map(t=>`<th scope="col"><button class="mini-action" data-theme="${t.i}">${esc(t.theme)}</button></th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr><th scope="row">${esc(getCase(row.caseId,cases).name)}</th>${service.map(t=>`<td>${t.caseIds.includes(row.caseId)?`<button type="button" data-theme="${t.i}" data-id="${row.caseId}" aria-label="Read ${esc(t.theme)} for ${esc(getCase(row.caseId,cases).name)}">✓</button>`:'<span aria-label="Not reported">–</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="compact-note">✓ Reported · – Not reported in the grouping</p></section><section class="panel inner"><div class="panel-heading"><h2>Advantages and disadvantages</h2><p>Number of submitted cases that mention each theme.</p></div>${bars('Advantages')}${bars('Disadvantages','negative')}</section></div>`+
+  root.innerHTML=heading+`<div class="theme-layout"><section class="panel inner"><div class="panel-heading matrix-heading"><div><h2>${matrixLabel}</h2><p>Open a theme or cell to read what the group wrote.</p></div><label class="field">Matrix variable<select id="matrix-variable">${[...fields,'All'].map(field=>option(field,field==='All'?'All themes':field,matrixField===field)).join('')}</select></label></div>${matrix.length?`<div class="table-wrap"><table class="data-table matrix"><thead><tr><th scope="col">Terminal</th>${matrix.map(t=>`<th scope="col">${matrixField==='All'?`<small>${t.field}</small>`:''}<button class="mini-action" data-theme="${t.i}">${esc(t.theme)}</button></th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr><th scope="row">${esc(getCase(row.caseId,cases).name)}</th>${matrix.map(t=>`<td>${t.caseIds.includes(row.caseId)?`<button type="button" data-theme="${t.i}" data-id="${row.caseId}" aria-label="Read ${esc(t.theme)} for ${esc(getCase(row.caseId,cases).name)}">✓</button>`:'<span aria-label="Not reported">–</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="compact-note">✓ Reported · – Not reported in the grouping</p>`:'<p class="empty">No themes have been added for this variable.</p>'}</section><section class="panel inner"><div class="panel-heading"><h2>Advantages and disadvantages</h2><p>Number of submitted cases that mention each theme.</p></div>${bars('Advantages')}${bars('Disadvantages','negative')}</section></div>`+
     (lookup?`<section class="panel inner detail-drawer" id="theme-detail" tabindex="-1"><div class="panel-head"><h2>${esc(lookup.theme)}</h2>${button('Highlight cases on map','id="theme-map"')}</div><dl>${contributors.map(row=>`<dt>${esc(getCase(row.caseId,cases).name)}</dt><dd>${esc(row[lookup.field.toLowerCase()]||'No wording reported')}</dd>`).join('')}</dl></section>`:'');
+  root.onchange=e=>{
+    if (e.target.id!=='matrix-variable') return;
+    state.matrixField=e.target.value;
+    state.themeDetail=null;
+    themesView(root,state,highlight);
+    root.querySelector('#matrix-variable')?.focus();
+  };
   root.onclick=e=>{
     const action=e.target.closest('button');if (!action) return;
     if (action.dataset.theme!==undefined) {
@@ -149,7 +195,7 @@ function renderAdmin(root,state,refresh,go) {
 export async function showDashboard(root,{admin=false}={}) {
   const nav=document.querySelector('#navigation');
   const foot=document.querySelector('#footer-link');
-  foot.href=admin?'/signout-with-chatgpt?return_to=%2Fsubmit':privateDashboardUrl;foot.textContent=admin?'Sign out':'TA sign-in';
+  if (!admin) {foot.href=privateDashboardUrl;foot.textContent='TA sign-in';}
   const state={submissions:[],themes:[],accepting:true,basis:'Rail route',cases:terminalCatalog()};
   let current='map',map,signature='';
   const labels=[['map','Map'],['compare','Compare'],['themes','Themes'],...(admin?[['admin','TA controls']]:[])];
@@ -179,5 +225,10 @@ export async function showDashboard(root,{admin=false}={}) {
   }
   await refresh(false);go('map');
   nav.onclick=e=>{const action=e.target.closest('[data-view]');if (action) go(action.dataset.view);};
-  setInterval(()=>{if(!document.hidden)refresh().catch(()=>{});},4500);
+  const poll=setInterval(()=>{
+    if (document.hidden) return;
+    refresh().catch(error=>{
+      if (admin&&error.status===401) {clearInterval(poll);location.reload();}
+    });
+  },4500);
 }
