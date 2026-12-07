@@ -19,7 +19,7 @@ export function setTaSession(token) {
 export const assetURL=name=>new URL(name,import.meta.url).href;
 export const option=(value,label=value,selected=false)=>`<option value="${esc(value)}"${selected?' selected':''}>${esc(label)}</option>`;
 export const choices=(items,selected,placeholder)=>[placeholder?option('',placeholder,!selected):'',...items.map(value=>option(value,value,value===selected))].join('');
-export const title=(heading,summary,actions='')=>`<div class="title-row"><div><h1>${esc(heading)}</h1><p>${esc(summary)}</p></div>${actions?`<div class="title-actions">${actions}</div>`:''}</div>`;
+export const title=(heading,summary,actions='')=>`<div class="title-row"><div><h1>${esc(heading)}</h1>${summary?`<p>${esc(summary)}</p>`:''}</div>${actions?`<div class="title-actions">${actions}</div>`:''}</div>`;
 export const button=(label,attrs='',cls='')=>`<button type="button" class="btn ${cls}" ${attrs}>${esc(label)}</button>`;
 export const pill=(label,cls='')=>`<span class="pill ${cls}">${esc(label)}</span>`;
 export const gatewayLabel=port=>port.km===null?'Distance not reported':`${formatNumber(port.km)} km · ${port.basis==='Unknown'?'basis unknown':port.basis.toLowerCase()}`;
