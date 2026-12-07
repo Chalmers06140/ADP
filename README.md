@@ -1,4 +1,4 @@
-# Dry Port Atlas
+# Dry port seminar
 
 Classroom submission form and TA dashboard for the Freight Transport Systems dry-port seminar.
 
@@ -7,7 +7,7 @@ Classroom submission form and TA dashboard for the Freight Transport Systems dry
 - Share [the student form](https://chalmers06140.github.io/ADP/) and [the public dashboard](https://chalmers06140.github.io/ADP/dashboard/). A group can select or create its terminal without signing in. The original browser can update its response while intake is open.
 - Open [TA controls](https://chalmers06140.github.io/ADP/ta/) with the TA password. Import an Excel workbook or download the template. Imported responses are private unless you choose to show them on the public dashboard.
 - Under Reset submissions, type `RESET` to remove submissions, groupings and terminals added during the seminar. The preset terminal list stays available.
-- Copy the qualitative responses into your own ChatGPT conversation or group them manually. Paste the resulting JSON or tab-separated table in TA controls, preview its assignments, and publish to the Themes tab.
+- Copy the qualitative responses into your own ChatGPT conversation or group them manually. Paste the resulting JSON or tab-separated table in TA controls, preview its assignments, and publish to Services, advantages & disadvantages.
 
 Student submissions and theme assignments live in the hosted database. The source and approximate reference pins live in this repository. Gateway connections, distances and throughput figures come from the groups. Texas Terminal remains unpinned until its location is supplied.
 

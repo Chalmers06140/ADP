@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createWorker} from '../worker/worker.mjs';
 import {localDB} from './local-db.mjs';
-import {compareProfile,countMatches,matches,comparisonVariables} from '../web/similarity.js';
+import {compareCases,medianThroughput,throughputClass,rankedPairs,similarCases} from '../web/similarity.js';
 
 const sample={epoch:'0',caseId:'metroport',direction:'Outside-in',gateways:[{name:'Tauranga',km:220,mode:'Rail',basis:'Rail route'}],mainGateway:0,assessment:'Yes',why:'Customs clearance inland',role:'Serves an inland market',services:'Customs clearance',teu:null,year:null,editToken:'a'.repeat(64)};
 const testPassword='test-seminar-password';
@@ -70,12 +70,6 @@ test('themes are limited to submitted case IDs and repeated IDs are deduplicated
   const result=await request('/api/ta/themes',{themes:[theme]},{signedIn:true});
   assert.equal(result.status,200);assert.deepEqual((await result.json()).themes[0].caseIds,['metroport']);
 });
-test('distances on different bases do not enter the similarity score',()=>{
-  const a=sample,b={...sample,gateways:[{...sample.gateways[0],basis:'Straight line',km:5}]};
-  assert.equal(compareProfile(a,b,[],'Connections').score,1);
-  assert.equal(compareProfile(a,b,[],'Services').score,1);
-});
-
 test('new terminals publish automatically and duplicate spellings are rejected',async()=>{
   const request=fixture();
   const entry={...sample,caseId:undefined,newTerminal:{name:'Terminal Étoile',country:'France',lat:48.2,lon:2.1}};
@@ -125,33 +119,56 @@ test('TA reset is confirmed, clears user-created cases and invalidates drafts',a
   assert.equal((await request('/api/ta/reset',{epoch:'0',confirmation:'RESET'},{signedIn:true})).status,409);
   assert.equal((await (await request('/api/public-dashboard')).json()).submissions.length,1);
 });
-test('same-variable ranking exposes the matching variables and skips incomparable ones',()=>{
-  const same={...sample,caseId:'virginia',gateways:[{...sample.gateways[0],name:'Port of Tauranga',km:231}],year:2024,teu:10000};
-  const different={...same,caseId:'greer',direction:'Inside-out',gateways:[{...same.gateways[0],name:'Charleston',basis:'Straight line'}]};
-  const result=countMatches(sample,same,[]);
-  assert.equal(result.compared,6);
-  assert.deepEqual(result.same,['Main seaport','Gateway mode','Number of seaports','Development direction','Gateway distance','Reported services']);
-  assert.equal(matches(sample,[sample,different,same],[],'Same variables')[0].caseId,'virginia');
+test('annual TEU accepts whole numbers without a year and validates distance class',async()=>{
+  const request=fixture();
+  const data={...sample,mainGateway:undefined,year:undefined,teu:2500,distanceClass:'Mid-range'};
+  for (const teu of ['2,500',-1,2.1]) assert.equal((await request('/api/submission',{...data,teu})).status,400);
+  assert.equal((await request('/api/submission',{...data,distanceClass:'Far away'})).status,400);
+  const response=await request('/api/submission',data);
+  assert.equal(response.status,200);
+  const saved=(await response.json()).submission;
+  assert.equal(saved.teu,2500);
+  assert.equal(saved.distanceClass,'Mid-range');
+  assert.equal(saved.year,undefined);
 });
 
-test('multiple comparison uses the selected variables and compares theme assignments',()=>{
-  const left={...sample,advantages:'Avoids queues',disadvantages:'One corridor',teu:10000,year:2024};
-  const right={...left,caseId:'virginia',assessment:'No',advantages:'Less congestion',disadvantages:'Extra handling',teu:10200};
-  const themes=[{field:'Advantages',theme:'Reduced congestion',caseIds:[left.caseId,right.caseId]}];
-  assert.deepEqual(countMatches(left,right,themes,['assessment']).same,[]);
-  assert.deepEqual(countMatches(left,right,themes,['advantages','throughput','assessment']).same,['Annual throughput','Advantages']);
-  assert.equal(countMatches(left,right,themes,comparisonVariables.map(([key])=>key)).compared,9);
-  assert.equal(countMatches(left,right,themes,[]).compared,0);
-  assert.equal(countMatches(left,{...right,year:2023},themes,['throughput']).compared,0);
+test('three comparison variables use median TEU classes and student-reported distance',()=>{
+  const a={...sample,teu:10000,distanceClass:'Close'};
+  const b={...sample,caseId:'virginia',assessment:'No',teu:10000,distanceClass:'Distant',gateways:[{...sample.gateways[0],km:220,mode:'Road',name:'Another port'}]};
+  const c={...sample,caseId:'greer',assessment:'No',teu:21000,distanceClass:'Distant'};
+  const d={...sample,caseId:'tmz',direction:'Both',assessment:'Yes',teu:10000,distanceClass:'Close',gateways:[{...sample.gateways[0],km:2,mode:'Rail + road'}],advantages:'Other theme',disadvantages:'Other drawback'};
+  const rows=[a,b,c,d];
+  const median=medianThroughput(rows);
+  assert.equal(median,10000);
+  assert.equal(medianThroughput([a,c]),15500);
+  assert.equal(medianThroughput([sample]),null);
+  assert.equal(throughputClass(b.teu,median),'At or below median');
+  assert.equal(throughputClass(c.teu,median),'Above median');
+  assert.deepEqual(compareCases(a,d,median).same,['Qualitative distance','Annual TEU class','Is it a dry-port?']);
+  assert.deepEqual(compareCases(a,c,median).same,[]);
+  assert.equal(rankedPairs(rows,median).length,6);
+  assert.deepEqual(rankedPairs(rows,median)[0],{left:a.caseId,right:d.caseId,...compareCases(a,d,median)});
+  assert.equal(similarCases(a,rows,median)[0].caseId,d.caseId);
+  assert.equal(compareCases(a,sample,median).compared,1);
+  assert.equal(rankedPairs([a,sample],median).length,0);
+});
+
+test('mode access uses only identified modes from every connection',()=>{
+  const entry={gateways:[{mode:'Unknown'},{mode:'Road + inland waterway'},{mode:'Rail'},{mode:'Multimodal'}]};
+  assert.deepEqual(reportedModes(entry),['Rail','Road','Inland waterway']);
+  assert.deepEqual(reportedModes({gateways:[{mode:'Multimodal'}]}),[]);
 });
 
 import {parseWorksheet} from '../web/import.js';
-import {cases} from '../web/data.js';
+import {cases,reportedModes} from '../web/data.js';
 test('Excel import maps known and new terminals and gives a row error for missing fields',()=>{
-  const headings=['Case ID','Terminal','Country','Seaport','Distance (km)','Gateway mode','Annual throughput (TEU)','Year'];
-  const parsed=parseWorksheet([headings,['metroport','','','Tauranga',231,'Rail','2,500',2024],['','A new port','Spain','Barcelona',400,'Road',null,null]],cases);
+  const headings=['Case ID','Terminal','Country','Seaport','Distance (km)','Gateway mode','Annual throughput (TEU)','Year','Qualitative appreciation of distance'];
+  const parsed=parseWorksheet([headings,['metroport','','','Tauranga',231,'Rail','2,500',2024,'Close'],['','A new port','Spain','Barcelona',400,'Road',null,null]],cases);
   assert.equal(parsed[0].data.caseId,'metroport');
   assert.equal(parsed[0].data.teu,2500);
+  assert.equal(parsed[0].data.distanceClass,'Close');
+  assert.equal(parsed[0].data.year,undefined);
   assert.equal(parsed[1].data.newTerminal.name,'A new port');
   assert.throws(()=>parseWorksheet([headings,['','A new port','','Barcelona']],cases),/Excel row 2/);
+  assert.throws(()=>parseWorksheet([headings,['metroport','','','Tauranga',231,'Rail','2.5']],cases),/Annual TEU must be a whole number/);
 });

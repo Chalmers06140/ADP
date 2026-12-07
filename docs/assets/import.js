@@ -1,12 +1,12 @@
-import {bases,directions,judgments,modes} from './data.js';
+import {bases,directions,judgments,modes,distanceClasses} from './data.js';
 import {assetURL} from './ui.js';
 
-const columns=['case_id','terminal','country','latitude','longitude','seaport','seaport_country','seaport_latitude','seaport_longitude','gateway_mode','distance_km','distance_basis','via','development_direction','annual_teu','reporting_year','services','advantages','disadvantages','dry_port_assessment','reason'];
+const columns=['case_id','terminal','country','latitude','longitude','seaport','seaport_country','seaport_latitude','seaport_longitude','gateway_mode','distance_km','distance_basis','via','development_direction','distance_class','annual_teu','services','advantages','disadvantages','dry_port_assessment','reason'];
 const aliases={
   case_id:['case id','terminal id'],terminal:['terminal name','case name','dry port','dry port name'],
-  seaport:['seaport name','main gateway','gateway'],gateway_mode:['mode','transport mode'],
+  seaport:['seaport name','main gateway','gateway','seaport(s) connected to the dry port'],gateway_mode:['mode','mode(s)','transport mode'],
   distance_km:['distance (km)','distance','distance km'],annual_teu:['annual throughput (TEU)','throughput','teu'],
-  reporting_year:['year'],services:['services provided'],
+  distance_class:['qualitative appreciation of distance','distance category'],services:['services provided'],
   dry_port_assessment:['is it a dry port','assessment','is it a dry port?'],reason:['why','assessment reason'],
 };
 const normalize=value=>String(value??'').trim().normalize('NFKD').replace(/\p{Diacritic}/gu,'').toLowerCase().replace(/[^\p{Letter}\p{Number}]/gu,'');
@@ -54,13 +54,15 @@ export function parseWorksheet(table,catalog) {
       if (!known&&(!name||!country)) throw new Error('Enter both a name and a country for a new terminal.');
       const seaport=string(row.seaport);
       if (!seaport) throw new Error('Enter the seaport.');
+      const teu=number(row.annual_teu,'Annual TEU');
+      if (teu!==null&&(!Number.isInteger(teu)||teu<0||teu>50000000)) throw new Error('Annual TEU must be a whole number from 0 to 50,000,000.');
       const terminalPin={lat:number(row.latitude,'Latitude'),lon:number(row.longitude,'Longitude')};
       rows.push({
         label:known?.name||name,
         data:{caseId:known?.id,newTerminal:known?undefined:{name,country,...terminalPin},terminalPin,
           gateways:[{name:seaport,country:string(row.seaport_country),lat:number(row.seaport_latitude,'Seaport latitude'),lon:number(row.seaport_longitude,'Seaport longitude'),
-            mode:choice(row.gateway_mode,modes,'Unknown','Gateway mode'),km:number(row.distance_km,'Distance'),basis:choice(row.distance_basis,bases,'Unknown','Distance basis'),via:string(row.via)}],
-          mainGateway:0,direction:choice(row.development_direction,directions,'Unclear','Development direction'),teu:number(row.annual_teu,'Annual TEU'),year:number(row.reporting_year,'Reporting year'),
+            mode:choice(row.gateway_mode,[...modes,'Multimodal'],'Unknown','Mode'),km:number(row.distance_km,'Distance'),basis:choice(row.distance_basis,bases,'Unknown','Distance basis'),via:string(row.via)}],
+          direction:choice(row.development_direction,directions,'Unclear','Development direction'),distanceClass:choice(row.distance_class,distanceClasses,'Unknown','Distance class'),teu,
           services:string(row.services),advantages:string(row.advantages),disadvantages:string(row.disadvantages),
           assessment:choice(row.dry_port_assessment,judgments,'Unclear','Dry-port assessment'),why:string(row.reason)||'Reason not reported in workbook.'}
       });
@@ -86,8 +88,8 @@ export async function downloadTemplate() {
   XLSX.utils.book_append_sheet(workbook,XLSX.utils.aoa_to_sheet([
     ['One row per terminal. Use either a case_id from the atlas or enter the terminal name and country.'],
     ['The seaport column is required. Each workbook row describes one gateway.'],
-    ['Use both annual_teu and reporting_year together. All other fields can be left blank.'],
-    ['Blank assessments are recorded as Unclear. Blank gateway mode and distance basis are recorded as Unknown.'],
+    ['Enter annual_teu as a whole number, or leave it blank. Distance_class accepts Close, Mid-range, Distant or Unknown.'],
+    ['Blank assessments are recorded as Unclear. Blank mode and distance basis are recorded as Unknown.'],
     ['See the TA dashboard to preview and choose visibility before importing.']
   ]),'Instructions');
   XLSX.writeFile(workbook,'dry-port-atlas-template.xlsx');

@@ -23,7 +23,7 @@ export const title=(heading,summary,actions='')=>`<div class="title-row"><div><h
 export const button=(label,attrs='',cls='')=>`<button type="button" class="btn ${cls}" ${attrs}>${esc(label)}</button>`;
 export const pill=(label,cls='')=>`<span class="pill ${cls}">${esc(label)}</span>`;
 export const gatewayLabel=port=>port.km===null?'Distance not reported':`${formatNumber(port.km)} km · ${port.basis==='Unknown'?'basis unknown':port.basis.toLowerCase()}`;
-export const throughput=item=>item.teu===null?'Not reported':`${formatNumber(item.teu)} TEU · ${item.year}`;
+export const throughput=item=>item.teu==null?'Not reported':`${formatNumber(item.teu)} TEU`;
 export async function api(path,body,method=body===undefined?'GET':'POST') {
   const headers=new Headers(body===undefined?{}:{'Content-Type':'application/json'});
   const protectedRoute=path.startsWith('/api/ta/')&&path!=='/api/ta/login';
