@@ -144,7 +144,12 @@ test('four comparison variables use median TEU class, reported distance, directi
   assert.equal(medianThroughput([sample]),null);
   assert.equal(throughputClass(b.teu,median),'At or below median');
   assert.equal(throughputClass(c.teu,median),'Above median');
-  assert.deepEqual(compareCases(a,d,median).same,['Annual TEU class','Qualitative distance','Development direction','Is it a dry-port?']);
+  assert.deepEqual(compareCases(a,d,median).same,[
+    {label:'Annual TEU class',left:'At or below median',right:'At or below median'},
+    {label:'Qualitative distance',left:'Close',right:'Close'},
+    {label:'Development direction',left:'Outside-in',right:'Outside-in'},
+    {label:'Is it a dry-port?',left:'Yes',right:'Yes'}
+  ]);
   assert.deepEqual(compareCases(a,c,median).same,[]);
   assert.equal(rankedPairs(rows,median).length,6);
   assert.deepEqual(rankedPairs(rows,median)[0],{left:a.caseId,right:d.caseId,...compareCases(a,d,median)});
@@ -152,7 +157,7 @@ test('four comparison variables use median TEU class, reported distance, directi
   const incomplete={...sample,direction:'Unclear',assessment:'Unclear'};
   assert.equal(compareCases(a,incomplete,median).compared,0);
   assert.equal(rankedPairs([a,incomplete],median).length,0);
-  assert.deepEqual(compareCases(a,{...d,direction:'Both'},median).different,['Development direction']);
+  assert.deepEqual(compareCases(a,{...d,direction:'Both'},median).different,[{label:'Development direction',left:'Outside-in',right:'Both'}]);
 });
 
 test('mode access uses only identified modes from every connection',()=>{
