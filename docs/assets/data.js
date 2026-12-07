@@ -27,7 +27,22 @@ export const gateways = [
  ['Port of Ravenna','Italy',44.49,12.27,'Ravenna'], ['Port of La Spezia','Italy',44.10,9.85,'La Spezia'], ['Port of Genoa','Italy',44.40,8.91,'Genoa|Genova'], ['Port of Livorno','Italy',43.55,10.30,'Livorno'], ['Port of Trieste','Italy',45.63,13.76,'Trieste'], ['Port of Venice','Italy',45.45,12.25,'Venice|Venezia'],
 ].map(([name,country,lat,lon,aliases])=>({name,country,lat,lon,aliases:aliases.split('|')}));
 
-export const modes=['Rail','Road','Inland waterway','Multimodal','Unknown'];
+export const transportModes=['Rail','Road','Inland waterway'];
+export const modeCombinations={
+  Rail:['Rail'],Road:['Road'],'Inland waterway':['Inland waterway'],
+  'Rail + road':['Rail','Road'],
+  'Rail + inland waterway':['Rail','Inland waterway'],
+  'Road + inland waterway':['Road','Inland waterway'],
+  'Rail + road + inland waterway':transportModes
+};
+export const modes=[...Object.keys(modeCombinations),'Unknown'];
+export function connectionModes(value) {
+  return Object.hasOwn(modeCombinations,value)?modeCombinations[value]:[];
+}
+export function reportedModes(item) {
+  return transportModes.filter(mode=>item.gateways.some(port=>connectionModes(port.mode).includes(mode)));
+}
+export const distanceClasses=['Close','Mid-range','Distant','Unknown'];
 export const bases=['Rail route','Road route','Water route','Combined route','Straight line','Unknown'];
 export const directions=['Outside-in','Inside-out','Both','Unclear'];
 export const judgments=['Yes','No','Borderline','Unclear'];
