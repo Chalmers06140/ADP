@@ -132,11 +132,11 @@ test('annual TEU accepts whole numbers without a year and validates distance cla
   assert.equal(saved.year,undefined);
 });
 
-test('three comparison variables use median TEU classes and student-reported distance',()=>{
+test('four comparison variables use median TEU class, reported distance, direction and assessment',()=>{
   const a={...sample,teu:10000,distanceClass:'Close'};
-  const b={...sample,caseId:'virginia',assessment:'No',teu:10000,distanceClass:'Distant',gateways:[{...sample.gateways[0],km:220,mode:'Road',name:'Another port'}]};
-  const c={...sample,caseId:'greer',assessment:'No',teu:21000,distanceClass:'Distant'};
-  const d={...sample,caseId:'tmz',direction:'Both',assessment:'Yes',teu:10000,distanceClass:'Close',gateways:[{...sample.gateways[0],km:2,mode:'Rail + road'}],advantages:'Other theme',disadvantages:'Other drawback'};
+  const b={...sample,caseId:'virginia',direction:'Inside-out',assessment:'No',teu:10000,distanceClass:'Distant',gateways:[{...sample.gateways[0],km:220,mode:'Road',name:'Another port'}]};
+  const c={...sample,caseId:'greer',direction:'Inside-out',assessment:'No',teu:21000,distanceClass:'Distant'};
+  const d={...sample,caseId:'zaragoza',assessment:'Yes',teu:10000,distanceClass:'Close',gateways:[{...sample.gateways[0],km:2,mode:'Rail + road'}],advantages:'Other theme',disadvantages:'Other drawback'};
   const rows=[a,b,c,d];
   const median=medianThroughput(rows);
   assert.equal(median,10000);
@@ -144,13 +144,15 @@ test('three comparison variables use median TEU classes and student-reported dis
   assert.equal(medianThroughput([sample]),null);
   assert.equal(throughputClass(b.teu,median),'At or below median');
   assert.equal(throughputClass(c.teu,median),'Above median');
-  assert.deepEqual(compareCases(a,d,median).same,['Qualitative distance','Annual TEU class','Is it a dry-port?']);
+  assert.deepEqual(compareCases(a,d,median).same,['Annual TEU class','Qualitative distance','Development direction','Is it a dry-port?']);
   assert.deepEqual(compareCases(a,c,median).same,[]);
   assert.equal(rankedPairs(rows,median).length,6);
   assert.deepEqual(rankedPairs(rows,median)[0],{left:a.caseId,right:d.caseId,...compareCases(a,d,median)});
   assert.equal(similarCases(a,rows,median)[0].caseId,d.caseId);
-  assert.equal(compareCases(a,sample,median).compared,1);
-  assert.equal(rankedPairs([a,sample],median).length,0);
+  const incomplete={...sample,direction:'Unclear',assessment:'Unclear'};
+  assert.equal(compareCases(a,incomplete,median).compared,0);
+  assert.equal(rankedPairs([a,incomplete],median).length,0);
+  assert.deepEqual(compareCases(a,{...d,direction:'Both'},median).different,['Development direction']);
 });
 
 test('mode access uses only identified modes from every connection',()=>{
@@ -171,4 +173,52 @@ test('Excel import maps known and new terminals and gives a row error for missin
   assert.equal(parsed[1].data.newTerminal.name,'A new port');
   assert.throws(()=>parseWorksheet([headings,['','A new port','','Barcelona']],cases),/Excel row 2/);
   assert.throws(()=>parseWorksheet([headings,['metroport','','','Tauranga',231,'Rail','2.5']],cases),/Annual TEU must be a whole number/);
+});
+
+import {readFileSync} from 'node:fs';
+import {projectEqualEarth,unprojectEqualEarth,splitConnection,worldShapes} from '../web/equal-earth.js';
+test('Equal Earth matches the published example and inverts case and polar coordinates',()=>{
+  const example=projectEqualEarth(47,122);
+  assert.equal(example.x.toFixed(2),'1.55');
+  assert.equal(example.y.toFixed(2),'0.89');
+  for(const [lat,lon] of [[0,0],[90,30],[-90,-150],[-36.91,174.82],[70,179],[-25,-180]]) {
+    const {x,y}=projectEqualEarth(lat,lon);
+    const point=unprojectEqualEarth(x,y);
+    assert.ok(Math.abs(point.lat-lat)<1e-5);
+    assert.ok(Math.abs(point.lng-lon)<1e-8);
+  }
+  assert.ok(projectEqualEarth(70,180).x<projectEqualEarth(0,180).x);
+});
+test('coastlines and connections split at the antimeridian on the projected world',()=>{
+  const topo=JSON.parse(readFileSync(new URL('../web/world.json',import.meta.url)));
+  const points=worldShapes(topo).flat(2);
+  assert.ok(points.length>1000);
+  assert.ok(points.every(([,lon])=>Math.abs(lon)<=180));
+  assert.ok(points.some(([lat,lon])=>lat===-90&&lon===180));
+  assert.deepEqual(splitConnection([-16,170],[-20,-170]),[[[-16,170],[-18,180]],[[-18,-180],[-20,-170]]]);
+  assert.deepEqual(splitConnection([38,-78],[36,-76]),[[[38,-78],[36,-76]]]);
+});
+test('the example migration updates only private, identified examples with missing classes',()=>{
+  const db=localDB();
+  const scenarios=[
+    ['added-1251fdd32779c9bd1cbe8fc7','TEST — Delta East',0,undefined,'Close'],
+    ['added-64103bb5f7dfeda8fddaf98f','TEST — Rhine Gateway',0,'Unknown','Mid-range'],
+    ['added-54627214be92f86bd513ed74','TEST — Blue Ridge B',1,undefined,undefined],
+    ['added-9af66f173e4f9f06f9d0373b','A different case',0,undefined,undefined],
+    ['added-d7e28c572766a42972b89a91','TEST — Blue Ridge A',0,'Close','Close']
+  ];
+  for (const [id,name,visible,distanceClass] of scenarios) {
+    db.prepare('INSERT INTO custom_terminals (case_id,name,country) VALUES (?,?,?)').bind(id,name,'Test').run();
+    db.prepare('INSERT INTO submissions (case_id,edit_token,payload,updated_at,public_visible) VALUES (?,?,?,?,?)')
+      .bind(id,'unused',JSON.stringify({distanceClass,teu:100000}),'before',visible).run();
+  }
+  const migration=readFileSync(new URL('../drizzle/0003_demo_distance_classes.sql',import.meta.url),'utf8');
+  db.prepare(migration).run();
+  db.prepare(migration).run();
+  for (const [id,,visible,,expected] of scenarios) {
+    const row=db.prepare('SELECT payload,updated_at,public_visible FROM submissions WHERE case_id=?').bind(id).first();
+    assert.deepEqual(JSON.parse(row.payload),{...(expected?{distanceClass:expected}:{}),teu:100000});
+    assert.equal(row.updated_at,'before');
+    assert.equal(row.public_visible,visible);
+  }
 });
