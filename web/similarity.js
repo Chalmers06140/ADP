@@ -37,21 +37,61 @@ export function compareProfile(a,b,themes,lens='Combined') {
   }
   return {score:average(scores),explanation};
 }
-export function countMatches(a,b,themes) {
-  const pa=mainPort(a),pb=mainPort(b), comparisons=[];
-  const compare=(label,x,y,test=(l,r)=>l===r)=>{
-    if (known(x)&&known(y)) comparisons.push({label,match:test(x,y)});
+const gatewayName=port=>port?.name?(gatewayInfo(port.name)?.name||port.name).trim().toLowerCase():null;
+const gatewayNames=item=>new Set(item.gateways.map(gatewayName).filter(Boolean));
+const equalSets=(left,right)=>left.size===right.size&&[...left].every(value=>right.has(value));
+const near=(left,right)=>ratio(left,right)>=.9;
+export const comparisonVariables=[
+  ['seaports','Seaports'],
+  ['mode','Gateway mode'],
+  ['distance','Gateway distance'],
+  ['direction','Development direction'],
+  ['throughput','Annual throughput'],
+  ['services','Services'],
+  ['advantages','Advantages'],
+  ['disadvantages','Disadvantages'],
+  ['assessment','Dry-port assessment']
+];
+const mapVariables=[
+  ['main-seaport','Main seaport'],
+  ['mode','Gateway mode'],
+  ['gateway-count','Number of seaports'],
+  ['direction','Development direction'],
+  ['distance','Gateway distance'],
+  ['throughput','Annual throughput'],
+  ['services','Reported services']
+];
+
+export function countMatches(a,b,themes,selected) {
+  const pa=mainPort(a),pb=mainPort(b);
+  const tests={
+    'main-seaport':()=>[gatewayName(pa),gatewayName(pb)],
+    'gateway-count':()=>[a.gateways.length,b.gateways.length],
+    seaports:()=>[gatewayNames(a),gatewayNames(b),equalSets],
+    mode:()=>[pa?.mode,pb?.mode],
+    direction:()=>[a.direction,b.direction],
+    distance:()=>known(pa?.basis)&&pa.basis===pb?.basis?[pa.km,pb.km,near]:[],
+    throughput:()=>known(a.year)&&a.year===b.year?[a.teu,b.teu,near]:[],
+    assessment:()=>[a.assessment||null,b.assessment||null,(left,right)=>left===right]
   };
-  const gatewayName=port=>port?.name?(gatewayInfo(port.name)?.name||port.name).trim().toLowerCase():null;
-  compare('Main seaport',gatewayName(pa),gatewayName(pb));
-  compare('Gateway mode',pa?.mode,pb?.mode);
-  compare('Number of seaports',a.gateways.length,b.gateways.length);
-  compare('Development direction',a.direction,b.direction);
-  if (known(pa?.basis)&&pa.basis===pb?.basis) compare('Gateway distance',pa.km,pb.km,(l,r)=>ratio(l,r)>=.9);
-  if (known(a.year)&&a.year===b.year) compare('Annual throughput',a.teu,b.teu,(l,r)=>ratio(l,r)>=.9);
-  const categories=themes.filter(theme=>theme.field==='Services');
-  const sa=serviceSet(a,categories),sb=serviceSet(b,categories);
-  if (sa.size&&sb.size) compare('Reported services',sa,sb,(l,r)=>l.size===r.size&&[...l].every(item=>r.has(item)));
+  function qualitative(field,label) {
+    const categories=themes.filter(theme=>theme.field===label);
+    const coded=item=>new Set(categories.filter(theme=>theme.caseIds.includes(item.caseId)).map(theme=>theme.theme));
+    const left=coded(a),right=coded(b);
+    if ((left.size&&right.size)||(!selected&&categories.length)) return [left,right,equalSets];
+    return [points(a[field]),points(b[field]),equalSets];
+  }
+  tests.services=()=>qualitative('services','Services');
+  tests.advantages=()=>qualitative('advantages','Advantages');
+  tests.disadvantages=()=>qualitative('disadvantages','Disadvantages');
+  const comparable=value=>value instanceof Set?value.size>0:known(value);
+  const comparisons=[];
+  const variables=selected?comparisonVariables.filter(([key])=>selected.includes(key)):mapVariables;
+  for (const [key,label] of variables) {
+    const [left,right,test=(l,r)=>l===r]=tests[key]();
+    const available=key==='assessment'?Boolean(left&&right):comparable(left)&&comparable(right);
+    if (available) comparisons.push({label,match:test(left,right)});
+  }
   const same=comparisons.filter(item=>item.match).map(item=>item.label);
   return {same,compared:comparisons.length,comparisons};
 }

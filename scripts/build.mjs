@@ -8,7 +8,7 @@ for (const file of files) {
   const route=input.slice(4).replace(/^vendor\//,'');
   assets[route]=[media[file.name.split('.').at(-1)],await readFile(input,'utf8')];
 }
-const parts=await Promise.all(['web/data.js','worker/validation.mjs','worker/storage.mjs','worker/worker.mjs'].map(path=>readFile(path,'utf8')));
+const parts=await Promise.all(['web/data.js','worker/validation.mjs','worker/storage.mjs','worker/auth.mjs','worker/worker.mjs'].map(path=>readFile(path,'utf8')));
 const source=parts.map(part=>part.replace(/^import .*;\n/gm,'').replace(/^export /gm,'')).join('\n');
 await mkdir('dist/server',{recursive:true});
 await mkdir('dist/.openai',{recursive:true});

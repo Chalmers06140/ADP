@@ -39,7 +39,7 @@ export async function showForm(root) {
     });
     const newTerminal=current==='new'?{name:val('newName'),country:val('newCountry'),lat:getNumber(data,'terminallat'),lon:getNumber(data,'terminallon')}:undefined;
     return {caseId:newTerminal?undefined:current,newTerminal,gateways,mainGateway:getNumber(data,'mainGateway')??0,direction:val('direction'),teu:getNumber(data,'teu'),year:getNumber(data,'year'),
-      services:val('services'),advantages:val('advantages'),disadvantages:val('disadvantages'),role:val('role'),assessment:val('assessment'),why:val('why'),
+      services:val('services'),advantages:val('advantages'),disadvantages:val('disadvantages'),assessment:val('assessment'),why:val('why'),
       terminalPin:{lat:getNumber(data,'terminallat'),lon:getNumber(data,'terminallon')}};
   };
   function render() {
@@ -62,7 +62,6 @@ export async function showForm(root) {
           <details class="coords"${current==='texas'||current==='new'?' open':''}><summary>${current==='texas'?'Add the Texas terminal location if known':'Optional terminal coordinates'}</summary><div class="field-grid">${locationFields('terminal',data.terminalPin)}</div></details>
         </section><section class="panel inner stack" aria-labelledby="assessment-title"><h2 id="assessment-title">Services and assessment</h2>
           ${area('Services provided','services',data.services,1200,'placeholder="One point per line"')}${area('Advantages','advantages',data.advantages,1200,'placeholder="One point per line"')}${area('Disadvantages','disadvantages',data.disadvantages,1200,'placeholder="One point per line"')}
-          ${area('What does the terminal do for this corridor?','role',data.role,260,'required placeholder="Describe its role in one sentence"')}
           ${select('Is it a dry port?','assessment',judgments,data.assessment,'Select your assessment')}${area('Why?','why',data.why,360,'required placeholder="Give the strongest reason from your case"')}
         </section></div><div class="form-bottom"><p class="status" id="form-status" role="status">${cached.saved?'Your response has been submitted. You can update it on this device.':''}</p><button class="btn primary" type="submit">${cached.saved?'Update case':'Submit case'}</button></div></form>`:'');
   }

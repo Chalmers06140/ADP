@@ -39,25 +39,22 @@ function worldShapes(topo) {
 function coordinate(lat,lon) {return Number.isFinite(lat)&&Number.isFinite(lon)?[lat,lon]:null;}
 function terminalPoint(c,item) {return coordinate(item?.terminalPin.lat,item?.terminalPin.lon)||coordinate(c.lat,c.lon);}
 const textNode=(text,cls)=>Object.assign(document.createElement('span'),{className:cls||'',textContent:text});
-const legends={submissions:['Submitted','Awaiting entry'],direction:directions,mode:modes,gateway:['One seaport','Multiple seaports'],border:['Domestic gateway','Cross-border gateway','Country not reported']};
-const values=(key,row,c)=>{
+const legends={direction:directions,mode:modes,gateway:['One seaport','Multiple seaports']};
+const values=(key,row)=>{
   if (!row) return null;
-  if (key==='submissions') return 'Submitted';
   if (key==='direction') return row.direction;
   if (key==='mode') return mainPort(row).mode;
   if (key==='gateway') return row.gateways.length>1?'Multiple seaports':'One seaport';
-  const country=mainPort(row).country;
-  return country?(country.toLowerCase()===c.country.toLowerCase()?'Domestic gateway':'Cross-border gateway'):'Country not reported';
 };
 
 export function createMap(root,state,onCompare) {
   const L=globalThis.L;
   const {mapSelected:selected,mapColor:colour}=state;
-  let focused=selected||'', colorBy=colour||'submissions', lens='Same variables';
+  let focused=selected||'', colorBy=colour||'direction', lens='Same variables';
   root.innerHTML=title('World atlas','Select an inland terminal to explore its gateway connections.',`<span id="submission-count">${pill(`${state.submissions.length} of ${state.cases.length} submitted`)}</span>${button('Copy student link','data-atlas="link"')}`)+
     `<div class="map-layout"><section class="panel map-frame" aria-label="World map of seminar terminals">
       <div id="atlas-map" aria-label="Interactive map. All terminals are also listed alongside."></div>
-      <div class="map-toolbar"><label>Colour by <select id="map-colour" class="filter">${[['submissions','Submission status'],['direction','Development direction'],['mode','Gateway mode'],['gateway','Number of seaports'],['border','Domestic / cross-border'],...(state.highlightTheme?[['theme','Selected theme']]:[])].map(([key,label])=>option(key,label,key===colorBy)).join('')}</select></label>${button('World overview','data-atlas="reset"','small')}</div><div class="map-legend" id="map-legend"></div>
+      <div class="map-toolbar"><label>Colour by <select id="map-colour" class="filter">${[['direction','Development direction'],['mode','Gateway mode'],['gateway','Number of seaports'],...(state.highlightTheme?[['theme','Selected theme']]:[])].map(([key,label])=>option(key,label,key===colorBy)).join('')}</select></label>${button('World overview','data-atlas="reset"','small')}</div><div class="map-legend" id="map-legend"></div>
     </section><aside class="panel inner" id="map-sidebar"></aside></div><p class="compact-note">Basemap: Natural Earth / World Atlas. Pins are approximate. Dashed connectors show the reported links schematically.</p>`;
   const map=L.map(root.querySelector('#atlas-map'),{minZoom:1,maxZoom:12,zoomSnap:.25,zoomDelta:.75,worldCopyJump:false,preferCanvas:true,attributionControl:false,maxBounds:[[-85,-205],[85,205]],maxBoundsViscosity:.7});
   L.control.attribution({prefix:false}).addAttribution('Natural Earth / World Atlas').addTo(map);
@@ -93,11 +90,11 @@ export function createMap(root,state,onCompare) {
   function layer() {
     marks.clearLayers();
     const themeMode=colorBy==='theme'&&state.highlightTheme;
-    const palette=themeMode?[state.highlightTheme.theme,'Other submitted cases']:(legends[colorBy]||legends.submissions);
+    const palette=themeMode?[state.highlightTheme.theme,'Other submitted cases']:(legends[colorBy]||legends.direction);
     for (const c of state.cases) {
       const row=find(c.id), point=terminalPoint(c,row);
       if (!point) continue;
-      const normal=values(colorBy,row,c);
+      const normal=values(colorBy,row);
       const color=themeMode?(state.highlightTheme.caseIds.includes(c.id)?colors[0]:'#96a8aa'):colors[Math.max(0,palette.indexOf(normal))];
       const circle=L.circleMarker(point,{renderer:markerRenderer,radius:c.id===focused?9:6.5,color:row?'white':'#507b7d',weight:2,fillColor:row?color:'white',fillOpacity:1}).addTo(marks);
       circle.bindTooltip(textNode(c.name),{direction:'top',permanent:c.id===focused,className:'port-label',offset:[0,-4]});
@@ -114,7 +111,7 @@ export function createMap(root,state,onCompare) {
       if(main) L.tooltip({permanent:true,interactive:false,direction:'bottom',offset:[0,7],className:'route-label'}).setLatLng(mid).setContent(textNode(`${p.km===null?'Distance unknown':`${p.km.toLocaleString()} km`} · ${p.mode}`)).addTo(marks);
     }
     const items=focused?['Inland terminal','Seaport','Dashed line: reported connection']:palette;
-    root.querySelector('#map-legend').innerHTML=items.map((name,i)=>`<span class="legend-item"><span class="dot ${focused&&i===1?'gateway-pin':name==='Awaiting entry'?'hollow':''}" ${focused?'':`style="--dot:${themeMode&&i===1?'#96a8aa':colors[i]}"`}></span>${esc(name)}</span>`).join('')+(!focused&&colorBy!=='submissions'?'<span class="legend-item"><span class="dot hollow"></span>Awaiting entry</span>':'');
+    root.querySelector('#map-legend').innerHTML=items.map((name,i)=>`<span class="legend-item"><span class="dot ${focused&&i===1?'gateway-pin':''}" ${focused?'':`style="--dot:${themeMode&&i===1?'#96a8aa':colors[i]}"`}></span>${esc(name)}</span>`).join('')+(!focused?'<span class="legend-item"><span class="dot hollow"></span>Awaiting entry</span>':'');
   }
   function panel() {
     const c=getCase(focused,state.cases), row=find(focused);
@@ -124,7 +121,7 @@ export function createMap(root,state,onCompare) {
     }
     sidebar.innerHTML=`<div class="panel-head"><h2>${esc(c.name)}</h2>${pill(row?'Submitted':'Awaiting entry',row?'':'neutral')}</div><div class="muted">${esc(c.country)}</div>`+
       (!row?'<p class="compact-note">Case details appear here after the group submits.</p>':`
-      <div class="case-details"><section><h3>Role in the corridor</h3><p>${esc(row.role)}</p></section><section><h3>Gateway connections</h3><ul>${row.gateways.map((p,i)=>`<li><strong>${esc(p.name)}</strong>${i===row.mainGateway?' · Main':''}<br>${esc(p.mode)} · ${esc(gatewayLabel(p))}${p.country&&p.country.toLowerCase()!==c.country.toLowerCase()?` · Cross-border (${esc(p.country)})`:''}${p.via?`<br>Via ${esc(p.via)}`:''}${p.lat===null?'<br>Gateway pin pending':''}</li>`).join('')}</ul></section>
+      <div class="case-details"><section><h3>Gateway connections</h3><ul>${row.gateways.map((p,i)=>`<li><strong>${esc(p.name)}</strong>${i===row.mainGateway?' · Main':''}<br>${esc(p.mode)} · ${esc(gatewayLabel(p))}${p.country&&p.country.toLowerCase()!==c.country.toLowerCase()?` · Cross-border (${esc(p.country)})`:''}${p.via?`<br>Via ${esc(p.via)}`:''}${p.lat===null?'<br>Gateway pin pending':''}</li>`).join('')}</ul></section>
       <dl class="kv"><dt>Development direction</dt><dd>${esc(row.direction)}</dd><dt>Annual throughput</dt><dd>${esc(throughput(row))}</dd><dt>Group dry-port assessment</dt><dd><strong>${esc(row.assessment)}</strong> · ${esc(row.why)}</dd></dl>
       <section><h3>Find similar cases</h3><label class="field">Similarity lens<select id="lens">${['Same variables','Connections','Services','Combined'].map(x=>option(x,x,x===lens)).join('')}</select></label><div class="match-list">${matches(row,state.submissions,state.themes,lens).map(match=>`<button type="button" class="btn small" data-match="${match.caseId}"><span>${esc(getCase(match.caseId,state.cases).name)}<small>${esc(match.same?`${match.same.length} of ${match.compared} variables match · ${match.same.join(', ')}`:match.explanation.join(' · ')||'Comparable gateway structure')}</small></span></button>`).join('')||'<span class="compact-note">More comparable case information is needed.</span>'}</div><p class="compact-note">${lens==='Same variables'?'Ranked by number of matching variables. Missing values are skipped.':lens==='Services'&&!state.themes.some(t=>t.field==='Services')?'Matches currently use the groups’ exact service wording.':'Matches use shared, reported information.'}</p></section></div>`);
   }

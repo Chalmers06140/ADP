@@ -5,7 +5,7 @@ Classroom submission form and TA dashboard for the Freight Transport Systems dry
 ## Seminar workflow
 
 - Share [the student form](https://chalmers06140.github.io/ADP/) and [the public dashboard](https://chalmers06140.github.io/ADP/dashboard/). A group can select or create its terminal without signing in. The original browser can update its response while intake is open.
-- Open [TA controls](https://dry-port-atlas.captivatingaisle2.chatgpt.site/dashboard) with the TA account. Import an Excel workbook or download the template. Imported responses are private unless you choose to show them on the public dashboard.
+- Open [TA controls](https://chalmers06140.github.io/ADP/ta/) with the TA password. Import an Excel workbook or download the template. Imported responses are private unless you choose to show them on the public dashboard.
 - Under Reset submissions, type `RESET` to remove submissions, groupings and terminals added during the seminar. The preset terminal list stays available.
 - Copy the qualitative responses into your own ChatGPT conversation or group them manually. Paste the resulting JSON or tab-separated table in TA controls, preview its assignments, and publish to the Themes tab.
 
@@ -13,7 +13,7 @@ Student submissions and theme assignments live in the hosted database. The sourc
 
 ## Development and hosting
 
-Use Node.js 24. Run `npm run dev` for a disposable local preview, `npm test` for API and comparison checks, and `npm run build` for the deployment bundle. Production uses the `DB` binding, migrations in `drizzle/`, and the `ATLAS_TA_EMAIL` runtime setting. Sites dispatch supplies the verified identity used by the dashboard. The development server simulates a TA locally and uses an in-memory database.
+Use Node.js 24. Run `npm run dev` for a disposable local preview, `npm test` for API and comparison checks, and `npm run build` for the deployment bundle. Production uses the `DB` binding, migrations in `drizzle/`, and the secret `ATLAS_TA_PASSWORD` runtime setting. The development server uses an in-memory database and defaults to the development password `local-atlas`.
 
 GitHub Pages publishes `/docs`. Run `npm run build:pages` after changing the web frontend. The backend stores submissions and handles TA authentication, import and reset.
 

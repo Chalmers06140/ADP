@@ -1,17 +1,14 @@
+import {taLogin, validTaSession} from './auth.mjs';
 import {fail, groupings} from './validation.mjs';
 import {setSetting, intakeStatus, dashboardData, saveCase, importCases, resetAtlas, reopenCase} from './storage.mjs';
 
 const githubOrigin='https://chalmers06140.github.io';
-const ownerPath='/dashboard';
+const taPage=`${githubOrigin}/ADP/ta/`;
 const security={
   'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'same-origin',
   'X-Frame-Options':'DENY', 'X-Robots-Tag':'noindex, nofollow',
   'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 };
-function isOwner(request,env) {
-  const email=request.headers.get('oai-authenticated-user-email')?.trim().toLowerCase();
-  return !!request.headers.get('oai-authenticated-user-id') && !!email && email===env.ATLAS_TA_EMAIL?.trim().toLowerCase();
-}
 function reply(body,status=200,extra={}) {
   return new Response(JSON.stringify(body),{status,headers:{...security,'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...extra}});
 }
@@ -38,7 +35,6 @@ export function createWorker(assets) {
   return {async fetch(request,env) {
     const url=new URL(request.url), path=url.pathname.replace(/\/$/,'')||'/';
     const method=request.method;
-    const owner=isOwner(request,env);
     let cors={};
     try {
       if (path==='/health') return reply({ok:true});
@@ -56,34 +52,38 @@ export function createWorker(assets) {
         return reply({error:'Method not allowed.'},405,cors);
       }
       if (path.startsWith('/api/ta/')) {
-        if (!owner) return reply({error:'Sign in with the TA account to view seminar responses.'},403);
-        if (method!=='GET' && request.headers.get('Origin') && request.headers.get('Origin')!==url.origin) throw fail('Use the TA dashboard.',403);
-        if (path==='/api/ta/data' && method==='GET') return reply(await dashboardData(env.DB,false));
+        cors=acceptedOrigin(request,url);
+        if (method==='OPTIONS' && cors['Access-Control-Allow-Origin']) {
+          return new Response(null,{status:204,headers:{...cors,'Access-Control-Allow-Methods':'GET, POST, DELETE, OPTIONS','Access-Control-Allow-Headers':'Content-Type, Authorization'}});
+        }
+        if (path==='/api/ta/login' && method==='POST') {
+          const body=await readJson(request,4096);
+          return reply(await taLogin(request,env,body?.password),200,cors);
+        }
+        if (!await validTaSession(request,env)) return reply({error:'Sign in with the TA password.'},401,cors);
+        if (path==='/api/ta/data' && method==='GET') return reply(await dashboardData(env.DB,false),200,cors);
         if (path==='/api/ta/settings' && method==='POST') {
           const body=await readJson(request);
           if (typeof body?.accepting!=='boolean') throw fail('Choose whether to accept submissions.');
           await setSetting(env.DB,'accepting',body.accepting);
-          return reply({accepting:body.accepting});
+          return reply({accepting:body.accepting},200,cors);
         }
         if (path==='/api/ta/themes' && method==='POST') {
           const {themes}=await readJson(request);
           const {results}=await env.DB.prepare('SELECT case_id FROM submissions').all();
           const clean=groupings(themes,results.map(r=>r.case_id));
           await setSetting(env.DB,'themes',clean);
-          return reply({themes:clean});
+          return reply({themes:clean},200,cors);
         }
-        if (path==='/api/ta/import' && method==='POST') return reply(await importCases(env.DB,await readJson(request,1_000_000)));
-        if (path==='/api/ta/reset' && method==='POST') return reply(await resetAtlas(env.DB,await readJson(request)));
-        if (path==='/api/ta/case' && method==='DELETE') return reply(await reopenCase(env.DB,url.searchParams.get('id'),url.searchParams.get('epoch')));
-        return reply({error:'Unknown dashboard request.'},404);
+        if (path==='/api/ta/import' && method==='POST') return reply(await importCases(env.DB,await readJson(request,1_000_000)),200,cors);
+        if (path==='/api/ta/reset' && method==='POST') return reply(await resetAtlas(env.DB,await readJson(request)),200,cors);
+        if (path==='/api/ta/case' && method==='DELETE') return reply(await reopenCase(env.DB,url.searchParams.get('id'),url.searchParams.get('epoch')),200,cors);
+        return reply({error:'Unknown dashboard request.'},404,cors);
       }
-      if ((method==='GET'||method==='HEAD') && ['/','/submit','/results',ownerPath].includes(path)) {
-        if (path===ownerPath && !owner) {
-          if (!request.headers.get('oai-authenticated-user-id')) {
-            return new Response(null,{status:302,headers:{...security,Location:'/signin-with-chatgpt?return_to=%2Fdashboard','Cache-Control':'no-store'}});
-          }
-          return new Response('This dashboard is available to the seminar TA. Sign out and use the ChatGPT account that published the site.',{status:403,headers:{...security,'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});
-        }
+      if ((method==='GET'||method==='HEAD') && path==='/dashboard') {
+        return new Response(null,{status:302,headers:{...security,Location:taPage,'Cache-Control':'no-store'}});
+      }
+      if ((method==='GET'||method==='HEAD') && ['/','/submit','/results','/ta'].includes(path)) {
         return new Response(method==='HEAD'?null:assets['index.html'][1],{headers:{...security,'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
       }
       return new Response('Not found',{status:404,headers:security});

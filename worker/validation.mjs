@@ -43,7 +43,7 @@ export function submission(data, isKnown=validCase) {
   return {caseId:data.caseId,gateways,mainGateway,
     direction:choice(data.direction,directions,'development direction'),teu,year,
     services:text(data.services,1200,'Services'),advantages:text(data.advantages,1200,'Advantages'),disadvantages:text(data.disadvantages,1200,'Disadvantages'),
-    role:text(data.role,260,'Terminal role',true),assessment:choice(data.assessment,judgments,'dry-port assessment'),why:text(data.why,360,'Reason',true),
+    assessment:choice(data.assessment,judgments,'dry-port assessment'),why:text(data.why,360,'Reason',true),
     terminalPin:pin(data.terminalPin?.lat,data.terminalPin?.lon)};
 }
 export function terminalDetails(value) {
