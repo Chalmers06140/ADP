@@ -1,4 +1,4 @@
-import {distanceClasses,judgments} from './data.js';
+import {directions,distanceClasses,judgments} from './data.js';
 
 export function medianThroughput(rows) {
   const values=rows.map(row=>row.teu).filter(Number.isInteger).sort((a,b)=>a-b);
@@ -12,13 +12,15 @@ export function throughputClass(value,median) {
   return value<=median?'At or below median':'Above median';
 }
 
-const reportedDistance=row=>distanceClasses.slice(0,3).includes(row.distanceClass)?row.distanceClass:null;
+const reported=value=>value!=='Unclear'&&value!=='Unknown';
+const known=(value,options)=>options.includes(value)&&reported(value)?value:null;
 
 export function compareCases(left,right,median) {
   const vars=[
-    ['Qualitative distance',reportedDistance(left),reportedDistance(right)],
     ['Annual TEU class',throughputClass(left.teu,median),throughputClass(right.teu,median)],
-    ['Is it a dry-port?',judgments.includes(left.assessment)?left.assessment:null,judgments.includes(right.assessment)?right.assessment:null]
+    ['Qualitative distance',known(left.distanceClass,distanceClasses),known(right.distanceClass,distanceClasses)],
+    ['Development direction',known(left.direction,directions),known(right.direction,directions)],
+    ['Is it a dry-port?',known(left.assessment,judgments),known(right.assessment,judgments)]
   ];
   const compared=vars.filter(([,a,b])=>a!==null&&b!==null);
   const same=compared.filter(([,a,b])=>a===b).map(([label])=>label);
