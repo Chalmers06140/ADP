@@ -1,12 +1,12 @@
 import {bases,directions,judgments,modes} from './data.js';
 import {assetURL} from './ui.js';
 
-const columns=['case_id','terminal','country','latitude','longitude','seaport','seaport_country','seaport_latitude','seaport_longitude','gateway_mode','distance_km','distance_basis','via','development_direction','annual_teu','reporting_year','services','advantages','disadvantages','corridor_role','dry_port_assessment','reason'];
+const columns=['case_id','terminal','country','latitude','longitude','seaport','seaport_country','seaport_latitude','seaport_longitude','gateway_mode','distance_km','distance_basis','via','development_direction','annual_teu','reporting_year','services','advantages','disadvantages','dry_port_assessment','reason'];
 const aliases={
   case_id:['case id','terminal id'],terminal:['terminal name','case name','dry port','dry port name'],
   seaport:['seaport name','main gateway','gateway'],gateway_mode:['mode','transport mode'],
   distance_km:['distance (km)','distance','distance km'],annual_teu:['annual throughput (TEU)','throughput','teu'],
-  reporting_year:['year'],services:['services provided'],corridor_role:['role','terminal role'],
+  reporting_year:['year'],services:['services provided'],
   dry_port_assessment:['is it a dry port','assessment','is it a dry port?'],reason:['why','assessment reason'],
 };
 const normalize=value=>String(value??'').trim().normalize('NFKD').replace(/\p{Diacritic}/gu,'').toLowerCase().replace(/[^\p{Letter}\p{Number}]/gu,'');
@@ -62,7 +62,7 @@ export function parseWorksheet(table,catalog) {
             mode:choice(row.gateway_mode,modes,'Unknown','Gateway mode'),km:number(row.distance_km,'Distance'),basis:choice(row.distance_basis,bases,'Unknown','Distance basis'),via:string(row.via)}],
           mainGateway:0,direction:choice(row.development_direction,directions,'Unclear','Development direction'),teu:number(row.annual_teu,'Annual TEU'),year:number(row.reporting_year,'Reporting year'),
           services:string(row.services),advantages:string(row.advantages),disadvantages:string(row.disadvantages),
-          role:string(row.corridor_role)||'Role not reported in workbook.',assessment:choice(row.dry_port_assessment,judgments,'Unclear','Dry-port assessment'),why:string(row.reason)||'Reason not reported in workbook.'}
+          assessment:choice(row.dry_port_assessment,judgments,'Unclear','Dry-port assessment'),why:string(row.reason)||'Reason not reported in workbook.'}
       });
     } catch (error) {throw new Error(`Excel row ${i+1}: ${error.message}`);}
   }
