@@ -1,4 +1,4 @@
-import {cases, modes, bases, directions, judgments, fields, gatewayInfo} from '../web/data.js';
+import {cases, modes, bases, directions, judgments, fields, gatewayInfo, distanceClasses} from '../web/data.js';
 
 const caseIds=new Set(cases.map(item=>item.id));
 export const validCase=id=>caseIds.has(id);
@@ -27,21 +27,19 @@ function pin(lat,lon) {
 export function submission(data, isKnown=validCase) {
   if (!data || !isKnown(data.caseId)) throw fail('Choose a listed terminal or add a new one.');
   if (!Array.isArray(data.gateways) || data.gateways.length<1 || data.gateways.length>8) throw fail('Enter between one and eight seaports.');
-  const mainGateway=number(data.mainGateway,0,data.gateways.length-1,'Main gateway',true);
-  if (mainGateway===null) throw fail('Select a main gateway.');
+  const mainGateway=number(data.mainGateway,0,data.gateways.length-1,'Main gateway',true)??0;
   const gateways=data.gateways.map((row,index)=>{
     const name=text(row?.name,120,`Seaport ${index+1}`,true);
     const known=gatewayInfo(name);
     const {lat,lon}=pin(row.lat,row.lon);
     return {name,country:text(row.country,80,'Gateway country')||known?.country||'', lat:lat??known?.lat??null,lon:lon??known?.lon??null,
-      mode:choice(row.mode,modes,'gateway mode'),basis:choice(row.basis,bases,'distance basis'),km:number(row.km,0,30000,'Distance'),
+      mode:choice(row.mode,[...modes,'Multimodal'],'transport mode'),basis:choice(row.basis,bases,'distance basis'),km:number(row.km,0,30000,'Distance'),
       via:text(row.via,120,'Via')};
   });
-  const teu=number(data.teu,0,50000000,'Throughput',true);
-  const year=number(data.year,1900,new Date().getUTCFullYear()+1,'Reporting year',true);
-  if ((teu===null)!==(year===null)) throw fail('Provide both annual TEU and its reporting year, or leave both blank.');
+  const teu=number(data.teu,0,50000000,'Annual TEU',true);
+  const distanceClass=data.distanceClass==null||data.distanceClass===''?'Unknown':choice(data.distanceClass,distanceClasses,'distance class');
   return {caseId:data.caseId,gateways,mainGateway,
-    direction:choice(data.direction,directions,'development direction'),teu,year,
+    direction:choice(data.direction,directions,'development direction'),distanceClass,teu,
     services:text(data.services,1200,'Services'),advantages:text(data.advantages,1200,'Advantages'),disadvantages:text(data.disadvantages,1200,'Disadvantages'),
     assessment:choice(data.assessment,judgments,'dry-port assessment'),why:text(data.why,360,'Reason',true),
     terminalPin:pin(data.terminalPin?.lat,data.terminalPin?.lon)};

@@ -30,7 +30,7 @@ export async function dashboardData(db,publicOnly) {
   const [settings,terminals,rows]=await snapshot(db,{publicOnly});
   const {accepting=true,epoch='0',themes=[]}=settingsFrom(settings.results);
   const submissions=rows.results.map(row=>{
-    const {role,...payload}=JSON.parse(row.payload);
+    const {role,year,...payload}=JSON.parse(row.payload);
     return {...payload,updatedAt:row.updated_at,public:!!row.public_visible};
   });
   const visible=new Set(rows.results.map(row=>row.case_id));
