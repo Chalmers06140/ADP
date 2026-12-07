@@ -1,9 +1,9 @@
-import {gateways,modes,bases,directions,judgments,distanceClasses} from './data.js';
+import {gateways,transportModes,modeCombinations,connectionModes,directions,judgments,distanceClasses} from './data.js';
 import {api,esc,option,choices,title,button,pill,status, getCase, terminalCatalog, publicDashboardUrl} from './ui.js';
 
 const memory=new Map();
 const randomKey=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');
-const emptyPort=()=>({name:'',km:null,mode:'',basis:'',country:'',lat:null,lon:null,via:''});
+const emptyPort=()=>({name:'',km:null,mode:'Unknown',basis:'Unknown',country:'',lat:null,lon:null,via:''});
 function input(label,name,value='',attr='') {return `<label class="field">${label}<input name="${name}" value="${esc(value)}" ${attr}></label>`;}
 function select(label,name,items,value,placeholder) {return `<label class="field">${label}<select name="${name}" required>${choices(items,value,placeholder)}</select></label>`;}
 function area(label,name,value='',max=1200,attr='') {return `<label class="field">${label}<textarea name="${name}" maxlength="${max}" ${attr}>${esc(value)}</textarea></label>`;}
@@ -11,8 +11,10 @@ function numeric(label,name,value,min,max,step='1') {return input(label,name,val
 function locationFields(prefix,pin) {return numeric('Latitude',`${prefix}lat`,pin?.lat,-90,90,'any')+numeric('Longitude',`${prefix}lon`,pin?.lon,-180,180,'any');}
 function gatewayRow(port,i) {
   const index=i+1;
+  const available=connectionModes(port.mode);
   return `<section class="gateway" data-port><div class="gateway-head"><strong>Seaport ${index}</strong>${i?button('Remove',`data-remove="${i}" aria-label="Remove seaport ${index}"`,'small'):''}</div>
-  <div class="field-grid">${input('Seaport name','portName',port.name,'list="known-ports" maxlength="120" required placeholder="Search or enter a name"')}${numeric('Distance (km)','km',port.km,0,30000,'any')}${select('Mode(s)','mode',port.mode==='Multimodal'?[...modes,'Multimodal']:modes,port.mode,'Select mode or combination')}${select('Distance basis','basis',bases,port.basis,'Select basis')}</div>
+  <div class="field-grid">${input('Seaport name','portName',port.name,'list="known-ports" maxlength="120" required placeholder="Search or enter a name"')}${numeric('Distance (km)','km',port.km,0,30000,'any')}</div>
+  <fieldset class="transport-modes"><legend>Available modes</legend><div class="inline-actions">${transportModes.map(mode=>`<label><input type="checkbox" name="mode" value="${mode}" ${available.includes(mode)?'checked':''}> ${mode}</label>`).join('')}</div></fieldset>
   <details${port.via?' open':''}><summary>Optional corridor details</summary><div class="field-grid">${input('Gateway country','country',port.country,'maxlength="80"')}${input('Border crossing or transfer point','via',port.via,'maxlength="120"')}${locationFields('port',port)}</div></details></section>`;
 }
 function getNumber(form,name) {
@@ -32,22 +34,27 @@ export async function showForm(root) {
     if (!form) return {};
     const data=new FormData(form);
     const val=name=>data.get(name)||'';
-    const gateways=[...form.querySelectorAll('[data-port]')].map(row=>{
+    const previous=read(current).draft||{};
+    const gateways=[...form.querySelectorAll('[data-port]')].map((row,index)=>{
       const val=n=>row.querySelector(`[name="${n}"]`).value;
       const num=n=>val(n)===''?null:Number(val(n));
-      return {name:val('portName'),mode:val('mode'),basis:val('basis'),km:num('km'),country:val('country'),via:val('via'),lat:num('portlat'),lon:num('portlon')};
+      const prior=previous.gateways?.[index];
+      const checked=[...row.querySelectorAll('[name="mode"]:checked')].map(input=>input.value);
+      const combination=Object.entries(modeCombinations).find(([,modes])=>modes.length===checked.length&&modes.every(mode=>checked.includes(mode)));
+      const mode=combination?.[0]||(prior?.mode==='Multimodal'?'Multimodal':'Unknown');
+      return {name:val('portName'),mode,basis:prior?.basis||'Unknown',km:num('km'),country:val('country'),via:val('via'),lat:num('portlat'),lon:num('portlon')};
     });
-    const newTerminal=current==='new'?{name:val('newName'),country:val('newCountry'),lat:getNumber(data,'terminallat'),lon:getNumber(data,'terminallon')}:undefined;
+    const newTerminal=current==='new'?{...previous.newTerminal,name:val('newName'),country:val('newCountry')}:undefined;
     return {caseId:newTerminal?undefined:current,newTerminal,gateways,direction:val('direction'),distanceClass:val('distanceClass'),teu:getNumber(data,'teu'),
       services:val('services'),advantages:val('advantages'),disadvantages:val('disadvantages'),assessment:val('assessment'),why:val('why'),
-      terminalPin:{lat:getNumber(data,'terminallat'),lon:getNumber(data,'terminallon')}};
+      terminalPin:previous.terminalPin};
   };
   function render() {
     const cached=read(current), data=cached.draft||{}, ports=data.gateways?.length?data.gateways:[emptyPort()];
     const locked=!!current && intake.submitted.includes(current) && !cached.editToken;
     const edit=!!current && !locked && intake.accepting;
     root.innerHTML=title('Submit your terminal case','One person per group submits. Use your report to fill in the fields below.',`<a class="btn" href="${publicDashboardUrl}">View public dashboard</a>`)+
-      '<p class="notice">Submitted case details appear on the public dashboard. Keep names, email addresses and confidential information out of your answers.</p>'+
+      '<p class="notice">Submitted case details appear on the public dashboard.</p>'+
       (!intake.accepting?'<p class="notice">The TA has closed submissions for now.</p>':'')+
       `<div class="panel inner case-picker"><label class="field">Assigned terminal<select id="terminal-select">${option('','Choose your case',!current)}${catalog.map(c=>option(c.id,`${c.name}, ${c.country}${intake.submitted.includes(c.id)?' · submitted':''}`,c.id===current)).join('')}${option('new','Add a terminal that is missing',current==='new')}</select></label>${current?pill(locked?'Already submitted':cached.saved?'Submitted · editable here':'One entry per case',locked?'neutral':''):''}</div>`+
       (locked?'<p class="notice">This case has already been submitted. Use the original browser to edit it, or ask the TA to reopen it.</p>':'')+
@@ -61,10 +68,9 @@ export async function showForm(root) {
           <p class="hint">Considering the reported seaport connections and the corridor context, would you describe the dry port as close, mid-range or distant?</p>
           ${numeric('Annual throughput (TEU)','teu',data.teu,0,50000000)}
           <p class="hint">Enter a whole number of TEU. Leave it blank if unavailable.</p>
-          <details class="coords"${current==='texas'||current==='new'?' open':''}><summary>${current==='texas'?'Add the Texas terminal location if known':'Optional terminal coordinates'}</summary><div class="field-grid">${locationFields('terminal',data.terminalPin)}</div></details>
         </section><section class="panel inner stack" aria-labelledby="assessment-title"><h2 id="assessment-title">Services and assessment</h2>
           ${area('Services provided','services',data.services,1200,'placeholder="One point per line"')}${area('Advantages','advantages',data.advantages,1200,'placeholder="One point per line"')}${area('Disadvantages','disadvantages',data.disadvantages,1200,'placeholder="One point per line"')}
-          ${select('Is it a dry-port?','assessment',judgments,data.assessment,'Select your assessment')}${area('Why?','why',data.why,360,'required placeholder="Give the strongest reason from your case"')}
+          ${select('Based on the course material, would you classify your case terminal as a dry port?','assessment',judgments,data.assessment,'Select your assessment')}${area('Why?','why',data.why,360,'required placeholder="Give the strongest reason from your case"')}
         </section></div><div class="form-bottom"><p class="status" id="form-status" role="status">${cached.saved?'Your response has been submitted. You can update it on this device.':''}</p><button class="btn primary" type="submit">${cached.saved?'Update case':'Submit case'}</button></div></form>`:'');
   }
   root.addEventListener('change',e=>{
