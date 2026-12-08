@@ -1,4 +1,4 @@
-import {cases} from '../web/data.js';
+import {cases, normalizeDirection} from '../web/data.js';
 import {validCase, fail, submission, terminalDetails, terminalKey} from './validation.mjs';
 
 const readSetting='SELECT value FROM seminar_settings WHERE key = ?';
@@ -31,7 +31,7 @@ export async function dashboardData(db,publicOnly) {
   const {accepting=true,epoch='0',themes=[]}=settingsFrom(settings.results);
   const submissions=rows.results.map(row=>{
     const {role,year,...payload}=JSON.parse(row.payload);
-    return {...payload,updatedAt:row.updated_at,public:!!row.public_visible};
+    return {...payload,direction:normalizeDirection(payload.direction),updatedAt:row.updated_at,public:!!row.public_visible};
   });
   const visible=new Set(rows.results.map(row=>row.case_id));
   return {submissions,accepting,epoch,terminals:publicOnly?terminals.results.filter(row=>visible.has(row.id)):terminals.results,
@@ -67,12 +67,12 @@ function addTerminal(db,terminal,epoch,publicSubmission) {
     SELECT ?,?,?,?,? WHERE ${conditions} ON CONFLICT(case_id) DO NOTHING`)
     .bind(terminal.id,terminal.name,terminal.country,terminal.lat,terminal.lon,JSON.stringify(epoch));
 }
-function persistCase(db,data,token,epoch,publicVisible,student) {
+function persistCase(db,data,token,epoch,student) {
   const conditions=[epochCondition,student?intakeCondition:null].filter(Boolean).join(' AND ');
   const conflict=student?`ON CONFLICT(case_id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at,public_visible=excluded.public_visible WHERE submissions.edit_token=excluded.edit_token`:'';
   return db.prepare(`INSERT INTO submissions (case_id,edit_token,payload,updated_at,public_visible)
-    SELECT ?,?,?,?,? WHERE ${conditions} ${conflict}`)
-    .bind(data.caseId,token,JSON.stringify(data),new Date().toISOString(),Number(publicVisible),JSON.stringify(epoch));
+    SELECT ?,?,?,?,1 WHERE ${conditions} ${conflict}`)
+    .bind(data.caseId,token,JSON.stringify(data),new Date().toISOString(),JSON.stringify(epoch));
 }
 export async function saveCase(db,data) {
   const state=await intakeStatus(db);
@@ -83,7 +83,7 @@ export async function saveCase(db,data) {
   if (typeof token!=='string' || !/^[a-f0-9]{64}$/.test(token)) throw fail('Could not verify the submission browser. Reload the page and try again.');
   const {caseId,terminal}=await terminalCase(db,data);
   const clean=submission({...data,caseId},id=>id===caseId);
-  const records=[persistCase(db,clean,token,state.epoch,data.epoch!==undefined,true)];
+  const records=[persistCase(db,clean,token,state.epoch,true)];
   if (terminal) records.unshift(addTerminal(db,terminal,state.epoch,true));
   const result=await db.batch(records);
   if (!result.at(-1).meta.changes) {
@@ -97,7 +97,7 @@ export async function saveCase(db,data) {
 export async function importCases(db,body) {
   const state=await intakeStatus(db);
   checkEpoch(body?.epoch,state.epoch);
-  if (typeof body.publish!=='boolean') throw fail('Choose whether to display imports publicly.');
+  if (body.publish!==true) throw fail('Reload TA controls to import and publish to both dashboards.');
   if (!Array.isArray(body.rows)||!body.rows.length||body.rows.length>150) throw fail('Provide between one and 150 terminal responses.');
   const used=new Set(state.submitted), statements=[];
   for (const [index,row] of body.rows.entries()) {
@@ -107,7 +107,7 @@ export async function importCases(db,body) {
       used.add(caseId);
       const clean=submission({...row,caseId},id=>id===caseId);
       if (terminal) statements.push(addTerminal(db,terminal,state.epoch,false));
-      statements.push(persistCase(db,clean,crypto.randomUUID(),state.epoch,body.publish,false));
+      statements.push(persistCase(db,clean,crypto.randomUUID(),state.epoch,false));
     } catch (error) {
       throw fail(`Response ${index+1}: ${error.message}`);
     }
