@@ -1,4 +1,4 @@
-import {cases, modes, bases, directions, judgments, fields, gatewayInfo, distanceClasses} from '../web/data.js';
+import {cases, modes, bases, directions, normalizeDirection, judgments, fields, gatewayInfo, distanceClasses} from '../web/data.js';
 
 const caseIds=new Set(cases.map(item=>item.id));
 export const validCase=id=>caseIds.has(id);
@@ -39,7 +39,7 @@ export function submission(data, isKnown=validCase) {
   const teu=number(data.teu,0,50000000,'Annual TEU',true);
   const distanceClass=data.distanceClass==null||data.distanceClass===''?'Unknown':choice(data.distanceClass,distanceClasses,'distance class');
   return {caseId:data.caseId,gateways,mainGateway,
-    direction:choice(data.direction,directions,'development direction'),distanceClass,teu,
+    direction:choice(normalizeDirection(data.direction),directions,'development direction'),distanceClass,teu,
     services:text(data.services,1200,'Services'),advantages:text(data.advantages,1200,'Advantages'),disadvantages:text(data.disadvantages,1200,'Disadvantages'),
     assessment:choice(data.assessment,judgments,'dry-port assessment'),why:text(data.why,360,'Reason',true),
     terminalPin:pin(data.terminalPin?.lat,data.terminalPin?.lon)};

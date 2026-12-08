@@ -1,4 +1,4 @@
-import {gateways,transportModes,modeCombinations,connectionModes,directions,judgments,distanceClasses} from './data.js';
+import {gateways,transportModes,modeCombinations,connectionModes,directions,normalizeDirection,judgments,distanceClasses} from './data.js';
 import {api,esc,option,choices,title,button,pill,status, getCase, terminalCatalog, publicDashboardUrl} from './ui.js';
 
 const memory=new Map();
@@ -63,7 +63,7 @@ export async function showForm(root) {
         <datalist id="known-ports">${gateways.map(port=>`<option value="${esc(port.name)}">${esc(port.country)}</option>`).join('')}</datalist>
         <div class="form-columns"><section class="panel inner stack" aria-labelledby="connections-title"><h2 id="connections-title">Connections and scale</h2>
           <div class="stack"><h3>Seaport(s) connected to the dry port</h3>${ports.map((p,i)=>gatewayRow(p,i)).join('')}${ports.length<8?`<div>${button('Add a seaport','id="add-gateway"')}</div>`:''}</div>
-          ${select('Development direction','direction',directions,data.direction,'Select development direction')}
+          ${select('Development direction','direction',directions,normalizeDirection(data.direction),'Select development direction')}
           ${select('Qualitative appreciation of distance','distanceClass',distanceClasses,data.distanceClass,'Select a distance class')}
           <p class="hint">Considering the reported seaport connections and the corridor context, would you describe the dry port as close, mid-range or distant?</p>
           ${numeric('Annual throughput (TEU)','teu',data.teu,0,50000000)}

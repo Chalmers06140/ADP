@@ -86,20 +86,23 @@ test('new terminals publish automatically and duplicate spellings are rejected',
   const reopened=await (await request('/api/public-dashboard')).json();
   assert.equal(reopened.submissions.length,0);
 });
-test('import is private by default when requested, keeps originals, and rejects a bad batch intact',async()=>{
+test('workbook import publishes to both dashboards and rejects bad batches intact',async()=>{
   const request=fixture();
-  const row={...sample,caseId:undefined,newTerminal:{name:'Test Case',country:'Spain'}};
-  const invalid=await request('/api/ta/import',{epoch:'0',publish:false,rows:[row,{...sample,caseId:'unknown'}]},{signedIn:true});
+  const row={...sample,caseId:undefined,newTerminal:{name:'Test Case',country:'Spain'},direction:'Both'};
+  const invalid=await request('/api/ta/import',{epoch:'0',publish:true,rows:[row,{...sample,caseId:'unknown'}]},{signedIn:true});
   assert.equal(invalid.status,400);
   assert.equal((await (await request('/api/ta/data',undefined,{signedIn:true})).json()).submissions.length,0);
-  assert.equal((await request('/api/ta/import',{epoch:'0',publish:false,rows:[row]},{signedIn:true})).status,200);
   assert.equal((await request('/api/ta/import',{epoch:'0',publish:false,rows:[row]},{signedIn:true})).status,400);
-  assert.equal((await request('/api/ta/import',{epoch:'0',publish:true,rows:[sample]},{signedIn:true})).status,200);
+  assert.equal((await request('/api/ta/import',{epoch:'0',publish:true,rows:[row]},{signedIn:true})).status,200);
+  assert.equal((await request('/api/ta/import',{epoch:'0',publish:true,rows:[row]},{signedIn:true})).status,400);
+  assert.equal((await request('/api/submission',{...sample,direction:'Bi-directional'})).status,200);
   const publicView=await (await request('/api/public-dashboard')).json();
-  assert.equal(publicView.submissions.length,1);
-  assert.equal(publicView.terminals.length,0);
-  assert.equal(publicView.submissions[0].caseId,'metroport');
-  assert.deepEqual((await (await request('/api/status')).json()).submitted,['metroport']);
+  const taView=await (await request('/api/ta/data',undefined,{signedIn:true})).json();
+  assert.deepEqual(publicView,taView);
+  assert.equal(publicView.submissions.length,2);
+  assert.equal(publicView.terminals.length,1);
+  assert.ok(publicView.submissions.every(row=>row.direction==='Bi-directional'));
+  assert.deepEqual((await (await request('/api/status')).json()).submitted,[publicView.terminals[0].id,'metroport']);
 });
 test('TA reset is confirmed, clears user-created cases and invalidates drafts',async()=>{
   const request=fixture();
@@ -157,7 +160,7 @@ test('four comparison variables use median TEU class, reported distance, directi
   const incomplete={...sample,direction:'Unclear',assessment:'Unclear'};
   assert.equal(compareCases(a,incomplete,median).compared,0);
   assert.equal(rankedPairs([a,incomplete],median).length,0);
-  assert.deepEqual(compareCases(a,{...d,direction:'Both'},median).different,[{label:'Development direction',left:'Outside-in',right:'Both'}]);
+  assert.deepEqual(compareCases(a,{...d,direction:'Bi-directional'},median).different,[{label:'Development direction',left:'Outside-in',right:'Bi-directional'}]);
 });
 
 test('mode access uses only identified modes from every connection',()=>{
@@ -169,11 +172,12 @@ test('mode access uses only identified modes from every connection',()=>{
 import {parseWorksheet} from '../web/import.js';
 import {cases,reportedModes} from '../web/data.js';
 test('Excel import maps known and new terminals and gives a row error for missing fields',()=>{
-  const headings=['Case ID','Terminal','Country','Seaport','Distance (km)','Gateway mode','Annual throughput (TEU)','Year','Qualitative appreciation of distance'];
-  const parsed=parseWorksheet([headings,['metroport','','','Tauranga',231,'Rail','2,500',2024,'Close'],['','A new port','Spain','Barcelona',400,'Road',null,null]],cases);
+  const headings=['Case ID','Terminal','Country','Seaport','Distance (km)','Gateway mode','Annual throughput (TEU)','Year','Qualitative appreciation of distance','Development direction'];
+  const parsed=parseWorksheet([headings,['metroport','','','Tauranga',231,'Rail','2,500',2024,'Close','both'],['','A new port','Spain','Barcelona',400,'Road',null,null]],cases);
   assert.equal(parsed[0].data.caseId,'metroport');
   assert.equal(parsed[0].data.teu,2500);
   assert.equal(parsed[0].data.distanceClass,'Close');
+  assert.equal(parsed[0].data.direction,'Bi-directional');
   assert.equal(parsed[0].data.year,undefined);
   assert.equal(parsed[1].data.newTerminal.name,'A new port');
   assert.throws(()=>parseWorksheet([headings,['','A new port','','Barcelona']],cases),/Excel row 2/);
@@ -225,5 +229,26 @@ test('the example migration updates only private, identified examples with missi
     assert.deepEqual(JSON.parse(row.payload),{...(expected?{distanceClass:expected}:{}),teu:100000});
     assert.equal(row.updated_at,'before');
     assert.equal(row.public_visible,visible);
+  }
+});
+
+
+test('publishing the seminar examples leaves other private rows untouched',()=>{
+  const db=localDB();
+  const cases=[
+    ['added-1251fdd32779c9bd1cbe8fc7','TEST — Delta East',1],
+    ['added-64103bb5f7dfeda8fddaf98f','Different case name',0],
+    ['added-ffffffffffffffffffffffff','TEST — Other private import',0]
+  ];
+  for (const [id,name] of cases) {
+    db.prepare('INSERT INTO custom_terminals (case_id,name,country) VALUES (?,?,?)').bind(id,name,'Test').run();
+    db.prepare('INSERT INTO submissions (case_id,edit_token,payload,updated_at,public_visible) VALUES (?,?,?,?,0)').bind(id,'unused','{}','before').run();
+  }
+  const migration=readFileSync(new URL('../drizzle/0004_publish_seminar_examples.sql',import.meta.url),'utf8');
+  db.prepare(migration).run();
+  db.prepare(migration).run();
+  for (const [id,,visible] of cases) {
+    const row=db.prepare('SELECT payload,updated_at,public_visible FROM submissions WHERE case_id=?').bind(id).first();
+    assert.deepEqual({...row},{payload:'{}',updated_at:'before',public_visible:visible});
   }
 });

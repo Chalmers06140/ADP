@@ -1,4 +1,4 @@
-import {bases,directions,judgments,modes,distanceClasses} from './data.js';
+import {bases,directions,normalizeDirection,judgments,modes,distanceClasses} from './data.js';
 import {assetURL} from './ui.js';
 
 const columns=['case_id','terminal','country','latitude','longitude','seaport','seaport_country','seaport_latitude','seaport_longitude','gateway_mode','distance_km','distance_basis','via','development_direction','distance_class','annual_teu','services','advantages','disadvantages','dry_port_assessment','reason'];
@@ -62,7 +62,7 @@ export function parseWorksheet(table,catalog) {
         data:{caseId:known?.id,newTerminal:known?undefined:{name,country,...terminalPin},terminalPin,
           gateways:[{name:seaport,country:string(row.seaport_country),lat:number(row.seaport_latitude,'Seaport latitude'),lon:number(row.seaport_longitude,'Seaport longitude'),
             mode:choice(row.gateway_mode,[...modes,'Multimodal'],'Unknown','Mode'),km:number(row.distance_km,'Distance'),basis:choice(row.distance_basis,bases,'Unknown','Distance basis'),via:string(row.via)}],
-          direction:choice(row.development_direction,directions,'Unclear','Development direction'),distanceClass:choice(row.distance_class,distanceClasses,'Unknown','Distance class'),teu,
+          direction:normalizeDirection(choice(row.development_direction,[...directions,'Both'],'Unclear','Development direction')),distanceClass:choice(row.distance_class,distanceClasses,'Unknown','Distance class'),teu,
           services:string(row.services),advantages:string(row.advantages),disadvantages:string(row.disadvantages),
           assessment:choice(row.dry_port_assessment,judgments,'Unclear','Dry-port assessment'),why:string(row.reason)||'Reason not reported in workbook.'}
       });
@@ -90,7 +90,7 @@ export async function downloadTemplate() {
     ['The seaport column is required. Each workbook row describes one gateway.'],
     ['Enter annual_teu as a whole number, or leave it blank. Distance_class accepts Close, Mid-range, Distant or Unknown.'],
     ['Blank assessments are recorded as Unclear. Blank mode and distance basis are recorded as Unknown.'],
-    ['See the TA dashboard to preview and choose visibility before importing.']
+    ['Preview the workbook in TA controls before publishing to both dashboards.']
   ]),'Instructions');
   XLSX.writeFile(workbook,'dry-port-atlas-template.xlsx');
 }
