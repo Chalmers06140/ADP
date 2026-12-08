@@ -44,7 +44,8 @@ export function reportedModes(item) {
 }
 export const distanceClasses=['Close','Mid-range','Distant','Unknown'];
 export const bases=['Rail route','Road route','Water route','Combined route','Straight line','Unknown'];
-export const directions=['Outside-in','Inside-out','Both','Unclear'];
+export const directions=['Outside-in','Inside-out','Bi-directional','Unclear'];
+export const normalizeDirection=value=>value==='Both'?'Bi-directional':value;
 export const judgments=['Yes','No','Borderline','Unclear'];
 export const fields=['Services','Advantages','Disadvantages'];
 export const formatNumber=value=>new Intl.NumberFormat('en').format(value);
