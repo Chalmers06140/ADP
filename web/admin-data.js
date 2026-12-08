@@ -2,12 +2,11 @@ import {api,button,esc,status} from './ui.js';
 import {readWorkbook,downloadTemplate} from './import.js';
 
 export const dataControls=`<div class="admin-layout admin-intake"><section class="panel inner stack" id="excel-controls">
-  <div class="panel-heading"><h2>Import Excel responses</h2><p>Preview a workbook before adding one response per terminal. Existing responses are kept.</p></div>
+  <div class="panel-heading"><h2>Import Excel responses</h2><p>Preview a workbook before publishing one response per terminal to both dashboards. Existing responses are kept.</p></div>
   <div class="inline-actions">${button('Download Excel template','id="excel-template"','small')}</div>
   <label class="field">Excel workbook<input id="excel-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
   <div id="excel-preview" aria-live="polite"></div>
-  <label><input id="excel-public" type="checkbox"> Show imported responses on the public dashboard</label>
-  <div>${button('Import workbook','id="excel-import" disabled','primary')}</div>
+  <div>${button('Import and publish','id="excel-import" disabled','primary')}</div>
   <p id="excel-status" class="status" role="status"></p></section>
   <section class="panel inner stack" id="reset-controls"><div class="panel-heading"><h2>Reset submissions</h2><p>Delete all responses, added terminals and groupings. The preset terminal list stays available.</p></div>
     <label class="field">Type RESET to confirm<input id="reset-confirmation" type="text" autocomplete="off" spellcheck="false" placeholder="RESET" maxlength="5"></label>
@@ -39,11 +38,10 @@ export function bindDataControls(root,state,refresh,go) {
   importButton.onclick=async()=>{
     if (!staged) return;
     importButton.disabled=true;file.disabled=true;
-    const publish=root.querySelector('#excel-public').checked;
     try {
-      const result=await api('/api/ta/import',{epoch:state.epoch,publish,rows:staged.map(row=>row.data)});
+      const result=await api('/api/ta/import',{epoch:state.epoch,publish:true,rows:staged.map(row=>row.data)});
       await refresh(false);go('admin');
-      status(root.querySelector('#excel-status'),`${result.imported} responses imported. ${publish?'Visible on the public dashboard.':'Visible to the TA only.'}`);
+      status(root.querySelector('#excel-status'),`${result.imported} responses published to both dashboards.`);
     } catch (error) {
       importButton.disabled=false;file.disabled=false;status(notice,error.message,true);
     }
