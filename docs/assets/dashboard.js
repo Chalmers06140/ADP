@@ -18,7 +18,7 @@ function pairAnswer(label,value,median) {
 const gatewayCell=row=>row.gateways.map(port=>port.name).join('\n');
 const distanceCell=row=>row.gateways.map(port=>`${row.gateways.length>1?`${port.name} · `:''}${port.km==null?'Not reported':`${formatNumber(port.km)} km`}`).join('\n');
 const distanceClassCell=row=>row.distanceClass&&row.distanceClass!=='Unknown'?row.distanceClass:'Not reported';
-const matchRules=`<details class="coords"><summary>How pairs are ranked</summary><p>Four variables have equal weight: annual TEU class, qualitative distance, development direction and the group’s answer to “Is it a dry-port?”. The match rate is the share of comparable variables that agree. Pairs need at least two comparable variables to be ranked. If rates tie, the pair with more comparable variables appears first.</p><p>The annual TEU median uses all reported values in this dashboard. Values at or below it form one class and values above it form the other. Pair labels show the threshold rounded up to the nearest 1,000 TEU. The ranking uses the exact median.</p></details>`;
+const matchRules=`<details class="coords"><summary>How pairs are ranked</summary><p>The four variables are annual TEU class, qualitative distance, development direction and the dry-port classification. Most in common ranks pairs by the number of matches out of four. Most different ranks pairs by the number of reported differences. Pairs need at least two comparable variables to be ranked. When counts tie, the pair with more comparable variables appears first.</p><p>The annual TEU median uses all reported values in this dashboard. Values at or below it form one class and values above it form the other. Pair labels show the threshold rounded up to the nearest 1,000 TEU. The ranking uses the exact median.</p></details>`;
 
 function pairExtremes(state,median) {
   const {cases,submissions}=state;
@@ -26,13 +26,16 @@ function pairExtremes(state,median) {
   const ranked=rankedPairs(rows,median);
   const byId=new Map(cases.map(item=>[item.id,item]));
   const name=id=>byId.get(id).name;
-  const best=ranked[0]?.score,worst=ranked.at(-1)?.score;
-  const tied=ranked.length>0&&best===worst;
+  const best=ranked.filter(pair=>pair.score===ranked[0]?.score);
+  const mostDifferent=[...ranked].sort(mostDissimilar);
+  const worst=mostDifferent.filter(pair=>pair.different.length===mostDifferent[0]?.different.length);
+  const tied=ranked.length>0&&best.length===ranked.length&&worst.length===ranked.length;
   function panel(label,pairs,detail,showDifferences=false) {
     const list=items=>`<ul class="atlas-list pair-list">${items.map(pair=>{
       const answers=showDifferences?pair.different.map(({label,left,right})=>`${pairAnswer(label,left,median)} vs ${pairAnswer(label,right,median)}`)
         :pair.same.map(({label,left})=>pairAnswer(label,left,median));
-      return `<li><span><strong>${esc(name(pair.left))} &amp; ${esc(name(pair.right))}</strong><small>${esc(answers.join(' · ')||'No shared answers')}</small></span>${pill(`${pair.same.length} of ${pair.compared} match`,'neutral')}</li>`;
+      const missing=pair.unavailable.length?`<small>Unavailable for comparison: ${esc(pair.unavailable.join(', '))}</small>`:'';
+      return `<li><span><strong>${esc(name(pair.left))} &amp; ${esc(name(pair.right))}</strong><small>${esc(answers.join(' · ')||(showDifferences?'No reported differences':'No shared answers'))}</small>${missing}</span>${pill(`${pair.same.length} of ${pair.total} match`,'neutral')}</li>`;
     }).join('')}</ul>`;
     return `<section class="panel inner">
       <div class="panel-heading"><h2>${label}</h2><p>${detail}</p></div>
@@ -40,7 +43,7 @@ function pairExtremes(state,median) {
       ${pairs.length>5?`<details class="coords"><summary>Show ${pairs.length-5} more tied pairs</summary>${list(pairs.slice(5))}</details>`:''}
     </section>`;
   }
-  const extremes=ranked.length?`<div class="profile-layout">${panel(tied?'Comparable pairs':'Most in common',ranked.filter(pair=>pair.score===best),tied?'These pairs share the same match rate.':'The answers shown are shared by both cases.')}${tied?'':panel('Most different',ranked.filter(pair=>pair.score===worst).sort(mostDissimilar),'Each difference follows the order of the case names.',true)}</div>`:'<p class="notice">The ranking appears when two cases have at least two comparable variables.</p>';
+  const extremes=ranked.length?`<div class="profile-layout">${panel(tied?'Comparable pairs':'Most in common',best,tied?'These pairs have the same number of matches and differences.':'The answers shown are shared by both cases.')}${tied?'':panel('Most different',worst,'Each difference follows the order of the case names.',true)}</div>`:'<p class="notice">The ranking appears when two cases have at least two comparable variables.</p>';
   const teuClassLabel=median===null?'Annual TEU class':`Annual TEU class (Median = ${formatNumber(median)})`;
   const columns=['Dry port',seaportLabel,'Distance (km)',distanceLabel,'Development direction','Annual throughput',teuClassLabel,'Is it a dry-port?'];
   return `<section class="panel inner">
