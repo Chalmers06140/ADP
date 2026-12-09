@@ -23,7 +23,7 @@ export function createMap(root,state) {
   root.innerHTML=title('Locations of dry port cases','Select an inland terminal to explore its gateway connections.',`<span id="submission-count">${pill(`${state.submissions.length} of ${state.cases.length} submitted`)}</span><a class="btn" href="${publicFormUrl}">Student questionnaire</a>`)+
     `<div class="map-layout"><section class="panel map-frame" aria-label="World map of seminar terminals">
       <div id="atlas-map" aria-label="Interactive map. All terminals are also listed alongside."></div>
-      <div class="map-toolbar"><label>Colour by <select id="map-colour" class="filter">${[['direction','Development direction'],['gateway','Number of seaports'],...(state.highlightTheme?[['theme','Selected theme']]:[])].map(([key,label])=>option(key,label,key===colorBy)).join('')}</select></label>${button('World overview','data-atlas="reset"','small')}</div><div class="map-legend" id="map-legend"></div>
+      <div class="map-toolbar"><label>Colour by <select id="map-colour" class="filter">${[['direction','Development direction'],['gateway','Number of seaports']].map(([key,label])=>option(key,label,key===colorBy)).join('')}</select></label>${button('World overview','data-atlas="reset"','small')}</div><div class="map-legend" id="map-legend"></div>
     </section><aside class="panel inner" id="map-sidebar"></aside></div><p class="compact-note">Equal Earth projection · Natural Earth / World Atlas. Pins are approximate. Dashed connectors show the reported links schematically.</p>`;
   const crs=equalEarthCRS(L);
   const worldBounds=crs.projection.bounds;
@@ -70,13 +70,12 @@ export function createMap(root,state) {
   }
   function layer() {
     marks.clearLayers();
-    const themeMode=colorBy==='theme'&&state.highlightTheme;
-    const palette=themeMode?[state.highlightTheme.theme,'Other submitted cases']:(legends[colorBy]||legends.direction);
+    const palette=legends[colorBy]||legends.direction;
     for (const c of state.cases) {
       const row=find(c.id), point=terminalPoint(c,row);
       if (!point) continue;
       const normal=values(colorBy,row);
-      const color=themeMode?(state.highlightTheme.caseIds.includes(c.id)?colors[0]:'#96a8aa'):colors[Math.max(0,palette.indexOf(normal))];
+      const color=colors[Math.max(0,palette.indexOf(normal))];
       const circle=L.circleMarker(point,{renderer:markerRenderer,radius:c.id===focused?9:6.5,color:row?'white':'#507b7d',weight:2,fillColor:row?color:'white',fillOpacity:1}).addTo(marks);
       circle.bindTooltip(textNode(c.name),{direction:'top',permanent:c.id===focused,className:'port-label',offset:[0,-4]});
       circle.on('click',()=>open(c.id));
@@ -97,7 +96,7 @@ export function createMap(root,state) {
       } else link.bindTooltip(label,{sticky:true,className:'route-label'});
     }
     const items=focused?['Inland terminal','Seaport','Dashed line: reported connection']:palette;
-    root.querySelector('#map-legend').innerHTML=items.map((name,i)=>`<span class="legend-item"><span class="dot ${focused&&i===1?'gateway-pin':''}" ${focused?'':`style="--dot:${themeMode&&i===1?'#96a8aa':colors[i]}"`}></span>${esc(name)}</span>`).join('');
+    root.querySelector('#map-legend').innerHTML=items.map((name,i)=>`<span class="legend-item"><span class="dot ${focused&&i===1?'gateway-pin':''}" ${focused?'':`style="--dot:${colors[i]}"`}></span>${esc(name)}</span>`).join('');
   }
   function panel() {
     const c=getCase(focused,state.cases), row=find(focused);

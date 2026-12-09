@@ -52,7 +52,7 @@ export function bindDataControls(root,state,refresh,go) {
     resetButton.disabled=true;
     try {
       await api('/api/ta/reset',{epoch:state.epoch,confirmation:resetText.value});
-      state.importText=undefined;state.highlightTheme=null;state.mapColor='direction';
+      state.importText=undefined;state.mapColor='direction';
       await refresh(false);go('admin');
       status(root.querySelector('#reset-status'),'Database emptied. The preset terminal list is ready to use.');
     } catch (error) {

@@ -1,4 +1,4 @@
-import {fields, formatNumber, transportModes, connectionModes, reportedModes} from './data.js';
+import {fields, formatNumber, transportModes, reportedModes} from './data.js';
 import {api,getCase,esc,htmlLines,option,button,pill,title,throughput,copy,status,terminalCatalog,publicFormUrl,privateDashboardUrl} from './ui.js';
 import {medianThroughput,throughputClass,rankedPairs,mostDissimilar} from './similarity.js';
 import {createMap} from './map.js';
@@ -60,17 +60,13 @@ function comparator(root,state,openMap) {
     if (id) openMap(id);
   };
 }
-function themesView(root,state,highlight) {
+function themesView(root,state) {
   const {cases}=state;
   const rows=order(state.submissions,cases);
   const modeAccess=transportModes.map(theme=>({field:'Mode access',theme,caseIds:rows.filter(row=>reportedModes(row).includes(theme)).map(row=>row.caseId)}));
-  const all=[...state.themes,...modeAccess];
   const matrixField=state.matrixField||'Services';
-  const matrix=all.map((t,i)=>({...t,i})).filter(t=>t.field===matrixField||(matrixField==='Services'&&t.field==='Mode access'));
+  const matrix=[...state.themes,...modeAccess].filter(t=>t.field===matrixField||(matrixField==='Services'&&t.field==='Mode access'));
   const matrixLabel=matrixField==='Services'?'Services and mode access':`Reported ${matrixField.toLowerCase()}`;
-  const open=state.themeDetail;
-  const lookup=open?all[open.theme]:null;
-  const contributors=lookup?rows.filter(row=>lookup.caseIds.includes(row.caseId)&&(!open.id||row.caseId===open.id)):[];
   const heading=title('Services, advantages & disadvantages','See what each dry port provides and what the groups say about the benefits and drawbacks.');
   if (!rows.length) {
     root.onclick=null;
@@ -78,22 +74,12 @@ function themesView(root,state,highlight) {
     root.innerHTML=heading+'<section class="panel empty">The matrix appears after the groups submit their cases.</section>';
     return;
   }
-  root.innerHTML=heading+`<section class="panel inner"><div class="panel-heading matrix-heading"><h2>${matrixLabel}</h2><label class="field">Show<select id="matrix-variable">${fields.map(field=>option(field,field,matrixField===field)).join('')}</select></label></div>${matrix.length?`<div class="table-wrap"><table class="data-table matrix"><thead><tr><th scope="col">Terminal</th>${matrix.map(t=>`<th scope="col">${t.field==='Mode access'?`<small>${t.field}</small>`:''}<button class="mini-action" data-theme="${t.i}">${esc(t.theme)}</button></th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr><th scope="row">${esc(getCase(row.caseId,cases).name)}</th>${matrix.map(t=>`<td>${t.caseIds.includes(row.caseId)?`<button type="button" data-theme="${t.i}" data-id="${row.caseId}" aria-label="Read ${esc(t.theme)} for ${esc(getCase(row.caseId,cases).name)}">✓</button>`:'<span aria-label="Not reported">–</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="compact-note">✓ Reported · – Not reported</p>`:'<p class="empty">No themes have been added for this variable.</p>'}</section>`+
-    (lookup?`<section class="panel inner detail-drawer" id="theme-detail" tabindex="-1"><div class="panel-head"><h2>${esc(lookup.theme)}</h2>${contributors.length?button('Highlight cases on map','id="theme-map"'):''}</div><dl>${contributors.map(row=>`<dt>${esc(getCase(row.caseId,cases).name)}</dt><dd>${esc(lookup.field==='Mode access'?row.gateways.filter(port=>connectionModes(port.mode).includes(lookup.theme)).map(port=>`${port.name} · ${port.mode}`).join('\n'):row[lookup.field.toLowerCase()]||'No wording reported')}</dd>`).join('')}</dl></section>`:'');
+  root.innerHTML=heading+`<section class="panel inner"><div class="panel-heading matrix-heading"><h2>${matrixLabel}</h2><label class="field">Show<select id="matrix-variable">${fields.map(field=>option(field,field,matrixField===field)).join('')}</select></label></div>${matrix.length?`<div class="table-wrap"><table class="data-table matrix"><thead><tr><th scope="col">Terminal</th>${matrix.map(t=>`<th scope="col">${t.field==='Mode access'?`<small>${t.field}</small>`:''}${esc(t.theme)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr><th scope="row">${esc(getCase(row.caseId,cases).name)}</th>${matrix.map(t=>`<td>${t.caseIds.includes(row.caseId)?'<span class="matrix-mark" role="img" aria-label="Reported">✓</span>':'<span role="img" aria-label="Not reported">–</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="compact-note">✓ Reported · – Not reported</p>`:'<p class="empty">No themes have been added for this variable.</p>'}</section>`;
   root.onchange=e=>{
     if (e.target.id!=='matrix-variable') return;
     state.matrixField=e.target.value;
-    state.themeDetail=null;
-    themesView(root,state,highlight);
+    themesView(root,state);
     root.querySelector('#matrix-variable')?.focus();
-  };
-  root.onclick=e=>{
-    const action=e.target.closest('button');if (!action) return;
-    if (action.dataset.theme!==undefined) {
-      state.themeDetail={theme:Number(action.dataset.theme),id:action.dataset.id||''};
-      themesView(root,state,highlight); const item=root.querySelector('#theme-detail');item?.focus({preventScroll:true});item?.scrollIntoView({block:'nearest'});
-    }
-    if (action.id==='theme-map'&&lookup) highlight(lookup);
   };
 }
 function normalizeFields(value) {return {service:'Services',services:'Services',advantage:'Advantages',advantages:'Advantages',disadvantage:'Disadvantages',disadvantages:'Disadvantages'}[String(value).trim().toLowerCase()];}
@@ -183,7 +169,6 @@ export async function showDashboard(root,{admin=false}={}) {
   let current='map',map,signature='';
   const labels=[['map','Map'],['compare','Connections & flows'],['themes','Services, advantages & disadvantages'],...(admin?[['admin','TA controls']]:[])];
   const linkMap=id=>{state.mapSelected=id;go('map');};
-  const highlight=theme=>{state.highlightTheme=theme;state.mapColor='theme';state.mapSelected='';go('map');};
   function go(view) {
     current=view;
     map?.destroy();map=null;
@@ -191,7 +176,7 @@ export async function showDashboard(root,{admin=false}={}) {
     nav.innerHTML=labels.map(([id,label])=>`<button type="button" data-view="${id}" ${view===id?'aria-current="page"':''}>${label}</button>`).join('');
     if (view==='map') map=createMap(root,state);
     if (view==='compare') comparator(root,state,linkMap);
-    if (view==='themes') themesView(root,state,highlight);
+    if (view==='themes') themesView(root,state);
     if (view==='admin') renderAdmin(root,state,refresh,go);
   }
   async function refresh(paint=true) {
