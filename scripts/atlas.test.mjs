@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createWorker} from '../worker/worker.mjs';
 import {localDB} from './local-db.mjs';
-import {compareCases,medianThroughput,throughputClass,rankedPairs,similarCases} from '../web/similarity.js';
+import {compareCases,medianThroughput,throughputClass,rankedPairs,similarCases,mostDissimilar} from '../web/similarity.js';
 
 const sample={epoch:'0',caseId:'metroport',direction:'Outside-in',gateways:[{name:'Tauranga',km:220,mode:'Rail',basis:'Rail route'}],mainGateway:0,assessment:'Yes',why:'Customs clearance inland',role:'Serves an inland market',services:'Customs clearance',teu:null,year:null,editToken:'a'.repeat(64)};
 const testPassword='test-seminar-password';
@@ -204,6 +204,22 @@ test('four comparison variables use median TEU class, reported distance, directi
   assert.equal(compareCases(a,incomplete,median).compared,0);
   assert.equal(rankedPairs([a,incomplete],median).length,0);
   assert.deepEqual(compareCases(a,{...d,direction:'Bi-directional'},median).different,[{label:'Development direction',left:'Outside-in',right:'Bi-directional'}]);
+});
+
+test('pair rankings count matches out of four and exclude missing values from reported differences',()=>{
+  const left={...sample,teu:10000,distanceClass:'Close'};
+  const incomplete={...left,caseId:'virginia',teu:null};
+  const complete={...left,caseId:'zaragoza',teu:9000};
+  const comparison=compareCases(left,incomplete,10000);
+  assert.equal(comparison.same.length,3);
+  assert.equal(comparison.total,4);
+  assert.equal(comparison.score,0.75);
+  assert.deepEqual(comparison.unavailable,['Annual TEU class']);
+  assert.deepEqual(comparison.different,[]);
+  assert.equal(similarCases(left,[left,incomplete,complete],10000)[0].caseId,'zaragoza');
+  const someDifferences={...incomplete,distanceClass:'Distant',direction:'Inside-out'};
+  const allDifferences={...someDifferences,teu:20000,assessment:'No'};
+  assert.ok(mostDissimilar(compareCases(left,allDifferences,10000),compareCases(left,someDifferences,10000))<0);
 });
 
 test('mode access uses only identified modes from every connection',()=>{
