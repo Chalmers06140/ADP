@@ -20,7 +20,7 @@ export function createMap(root,state) {
   const L=globalThis.L;
   const {mapSelected:selected,mapColor:colour}=state;
   let focused=selected||'', colorBy=colour||'direction';
-  root.innerHTML=title('Locations of dry port cases','Select an inland terminal to explore its gateway connections.',`<span id="submission-count">${pill(`${state.submissions.length} of ${state.cases.length} submitted`)}</span>${button('Copy student link','data-atlas="link"')}`)+
+  root.innerHTML=title('Locations of dry port cases','Select an inland terminal to explore its gateway connections.',`<span id="submission-count">${pill(`${state.submissions.length} of ${state.cases.length} submitted`)}</span><a class="btn" href="${publicFormUrl}">Student questionnaire</a>`)+
     `<div class="map-layout"><section class="panel map-frame" aria-label="World map of seminar terminals">
       <div id="atlas-map" aria-label="Interactive map. All terminals are also listed alongside."></div>
       <div class="map-toolbar"><label>Colour by <select id="map-colour" class="filter">${[['direction','Development direction'],['gateway','Number of seaports'],...(state.highlightTheme?[['theme','Selected theme']]:[])].map(([key,label])=>option(key,label,key===colorBy)).join('')}</select></label>${button('World overview','data-atlas="reset"','small')}</div><div class="map-legend" id="map-legend"></div>
@@ -107,7 +107,7 @@ export function createMap(root,state) {
     }
     sidebar.innerHTML=`<div class="panel-head"><h2>${esc(c.name)}</h2>${pill(row?'Submitted':'Awaiting entry',row?'':'neutral')}</div><div class="muted">${esc(c.country)}</div>`+
       (!row?'<p class="compact-note">Case details appear here after the group submits.</p>':`
-      <div class="case-details"><section><h3>Seaport(s) connected to the dry port</h3><ul>${row.gateways.map(p=>`<li><strong>${esc(p.name)}</strong><br>${esc(gatewayLabel(p))}${p.country&&p.country.toLowerCase()!==c.country.toLowerCase()?` · Cross-border (${esc(p.country)})`:''}${p.via?`<br>Via ${esc(p.via)}`:''}${p.lat===null?'<br>Gateway pin pending':''}</li>`).join('')}</ul></section>
+      <div class="case-details"><section><h3>Seaport(s) connected to the dry port</h3><ul>${row.gateways.map(p=>`<li><strong>${esc(p.name)}</strong><br>${esc(gatewayLabel(p))}${p.country&&p.country.toLowerCase()!==c.country.toLowerCase()?` · Cross-border (${esc(p.country)})`:''}${p.via?`<br>Via ${esc(p.via)}`:''}</li>`).join('')}</ul></section>
       <dl class="kv"><dt>Development direction</dt><dd>${esc(row.direction)}</dd><dt>Qualitative appreciation of distance</dt><dd>${esc(row.distanceClass&&row.distanceClass!=='Unknown'?row.distanceClass:'Not reported')}</dd><dt>Annual throughput</dt><dd>${esc(throughput(row))}</dd><dt>Is it a dry-port?</dt><dd><strong>${esc(row.assessment)}</strong> · ${esc(row.why)}</dd></dl>
       <section><h3>Similar cases</h3><div class="match-list">${similarCases(row,state.submissions,medianThroughput(state.submissions)).map(match=>`<button type="button" class="btn small" data-match="${match.caseId}"><span>${esc(getCase(match.caseId,state.cases).name)}<small>${esc(`${match.same.length} of ${match.compared} variables match · ${match.same.map(item=>item.label).join(', ')}`)}</small></span></button>`).join('')||'<span class="compact-note">No matching cases with at least two comparable variables.</span>'}</div></section></div>`);
   }
@@ -117,7 +117,6 @@ export function createMap(root,state) {
     if (action.dataset.case) open(action.dataset.case);
     if (action.dataset.match) open(action.dataset.match);
     if (action.dataset.atlas==='reset') all();
-    if (action.dataset.atlas==='link') navigator.clipboard.writeText(publicFormUrl).then(()=>action.textContent='Link copied').catch(()=>action.textContent='Copy unavailable');
   };
   root.onchange=e=>{
     if (e.target.id==='map-colour') {colorBy=e.target.value;state.mapColor=colorBy;update();}
