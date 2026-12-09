@@ -8,8 +8,8 @@ const sample={epoch:'0',caseId:'metroport',direction:'Outside-in',gateways:[{nam
 const testPassword='test-seminar-password';
 const pagesOrigin='https://chalmers06140.github.io';
 const worker=createWorker({'index.html':['text/html','Atlas']});
-function fixture() {
-  const env={DB:localDB(),ATLAS_TA_PASSWORD:testPassword};
+function fixture(DB=localDB()) {
+  const env={DB,ATLAS_TA_PASSWORD:testPassword};
   let session;
   const send=(path,body,{token,origin,method=body?'POST':'GET'}={})=>worker.fetch(new Request(`https://atlas.test${path}`,{
     method,headers:{...(token?{Authorization:`Bearer ${token}`}:{}),...(origin?{Origin:origin}:{}),...(body?{'Content-Type':'application/json'}:{})},
@@ -54,7 +54,7 @@ test('repeated wrong TA passwords are rate limited',async()=>{
   for(let i=0;i<8;i++) assert.equal((await request('/api/ta/login',{password:'incorrect'})).status,401);
   assert.equal((await request('/api/ta/login',{password:testPassword})).status,429);
 });
-test('a group can update its response, another browser cannot overwrite, closed intake blocks writes',async()=>{
+test('retrying a new submission uses its request token and closed intake blocks writes',async()=>{
   const request=fixture();
   assert.equal((await request('/api/submission',sample)).status,200);
   assert.equal((await request('/api/submission',{...sample,editToken:'b'.repeat(64)})).status,409);
@@ -62,20 +62,18 @@ test('a group can update its response, another browser cannot overwrite, closed 
   assert.equal((await request('/api/ta/settings',{accepting:false},{signedIn:true})).status,200);
   assert.equal((await request('/api/submission',sample)).status,409);
 });
-test('a group can reopen its saved answers with its edit link and publish changes',async()=>{
+test('any student can reopen a public response and save an edit without a token',async()=>{
   const request=fixture();
   const path='/api/submission/edit';
-  const key={caseId:sample.caseId,epoch:sample.epoch,editToken:sample.editToken};
+  const key={caseId:sample.caseId,epoch:sample.epoch};
   assert.equal((await request(path,undefined,{method:'OPTIONS'})).status,204);
   assert.equal((await request('/api/submission',sample)).status,200);
-  assert.equal((await request(path,{...key,editToken:'b'.repeat(64)})).status,404);
   const opened=await request(path,key);
   assert.equal(opened.status,200);
   assert.equal(opened.headers.get('Cache-Control'),'no-store');
   const {submission,revision}=await opened.json();
   assert.equal(submission.why,sample.why);
   assert.equal(submission.editToken,undefined);
-  assert.equal((await request('/api/submission',{...submission,...key,revision,editToken:'b'.repeat(64)})).status,409);
   const updated={...submission,...key,revision,why:'Updated from another browser'};
   assert.equal((await request('/api/submission',updated)).status,200);
   assert.equal((await request('/api/submission',updated)).status,409);
@@ -93,6 +91,19 @@ test('a group can reopen its saved answers with its edit link and publish change
   assert.equal((await request(path,key)).status,404);
   assert.equal((await request('/api/submission',{...updated,revision:latest.revision})).status,409);
   assert.equal((await (await request('/api/public-dashboard')).json()).submissions.length,0);
+});
+test('student edits cannot read or change a private response',async()=>{
+  const db=localDB();
+  const request=fixture(db);
+  const revision='2026-12-01T10:00:00.000Z';
+  const {editToken,...payload}=sample;
+  await db.prepare('INSERT INTO submissions (case_id,edit_token,payload,updated_at,public_visible) VALUES (?,?,?,?,0)')
+    .bind(sample.caseId,editToken,JSON.stringify(payload),revision).run();
+  assert.equal((await request('/api/submission/edit',{caseId:sample.caseId,epoch:sample.epoch})).status,404);
+  assert.equal((await request('/api/submission',{...payload,revision,why:'Attempt to modify a private response'})).status,409);
+  assert.equal((await (await request('/api/public-dashboard')).json()).submissions.length,0);
+  const taView=await (await request('/api/ta/data',undefined,{signedIn:true})).json();
+  assert.equal(taView.submissions[0].why,sample.why);
 });
 test('themes are limited to submitted case IDs and repeated IDs are deduplicated',async()=>{
   const request=fixture();

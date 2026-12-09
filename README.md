@@ -4,7 +4,7 @@ Classroom submission form and TA dashboard for the Freight Transport Systems dry
 
 ## Seminar workflow
 
-- Share [the student form](https://chalmers06140.github.io/ADP/) and [the public dashboard](https://chalmers06140.github.io/ADP/dashboard/). A group can select or create its terminal without signing in. While submissions are open, the group can select **Edit answers** in the original browser or use its **Private edit link** on another device.
+- Share [the student form](https://chalmers06140.github.io/ADP/) and [the public dashboard](https://chalmers06140.github.io/ADP/dashboard/). While submissions are open, anyone with the questionnaire can submit a case or select a submitted case and choose **Edit answers**. The questionnaire keeps one response per terminal.
 - Open [TA controls](https://chalmers06140.github.io/ADP/ta/) with the TA password. Import an Excel workbook or download the template. Workbook imports publish the responses to both dashboards.
 - Under Reset submissions, type `RESET` to remove submissions, groupings and terminals added during the seminar. The preset terminal list stays available.
 - Copy the qualitative responses into your own ChatGPT conversation or group them manually. Paste the resulting JSON or tab-separated table in TA controls, preview its assignments, and publish to Services, advantages & disadvantages.
