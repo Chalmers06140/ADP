@@ -15,3 +15,8 @@
 .transport-modes legend{padding:0;margin-bottom:5px;font-size:.9rem;font-weight:670}
 .transport-modes label{display:flex;align-items:center;gap:4px;cursor:pointer}
 .transport-modes input{accent-color:var(--teal)}
+.qualitative-responses>summary{cursor:pointer;font-size:1.15rem;font-weight:700}
+.qualitative-responses[open]>summary{margin-bottom:14px}
+.qualitative-table{table-layout:fixed;min-width:720px}
+.qualitative-table th:first-child{width:20%}
+.qualitative-table td,.qualitative-table tbody th{overflow-wrap:anywhere}
