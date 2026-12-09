@@ -1,6 +1,6 @@
 import {taLogin, validTaSession} from './auth.mjs';
 import {fail, groupings} from './validation.mjs';
-import {setSetting, intakeStatus, dashboardData, saveCase, importCases, resetAtlas, reopenCase} from './storage.mjs';
+import {setSetting, intakeStatus, dashboardData, saveCase, readStudentCase, importCases, resetAtlas, reopenCase} from './storage.mjs';
 
 const githubOrigin='https://chalmers06140.github.io';
 const taPage=`${githubOrigin}/ADP/ta/`;
@@ -43,12 +43,13 @@ export function createWorker(assets) {
         if (!Array.isArray(asset)) return new Response('Not found',{status:404});
         return new Response(method==='HEAD'?null:asset[1],{headers:{...security,'Content-Type':asset[0],'Cache-Control':'public, max-age=300'}});
       }
-      if (['/api/status','/api/submission','/api/public-dashboard'].includes(path)) {
+      if (['/api/status','/api/submission','/api/submission/edit','/api/public-dashboard'].includes(path)) {
         cors=acceptedOrigin(request,url);
         if (method==='OPTIONS' && cors['Access-Control-Allow-Origin']) return new Response(null,{status:204,headers:{...cors,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type'}});
         if (path==='/api/status' && method==='GET') return reply(await intakeStatus(env.DB,true),200,cors);
         if (path==='/api/public-dashboard' && method==='GET') return reply(await dashboardData(env.DB,true),200,cors);
         if (path==='/api/submission' && method==='POST') return reply(await saveCase(env.DB,await readJson(request)),200,cors);
+        if (path==='/api/submission/edit' && method==='POST') return reply(await readStudentCase(env.DB,await readJson(request,4096)),200,cors);
         return reply({error:'Method not allowed.'},405,cors);
       }
       if (path.startsWith('/api/ta/')) {

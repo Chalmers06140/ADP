@@ -61,6 +61,30 @@ function checkEpoch(epoch,current) {
   assertEpoch(epoch);
   if (epoch!==current) throw fail('The TA reset the database. Reload the page before submitting.',409);
 }
+function studentToken(token) {
+  if (typeof token!=='string' || !/^[a-f0-9]{64}$/.test(token)) throw fail('The edit key is missing or invalid. Open the questionnaire again.',400);
+  return token;
+}
+async function checkIntake(db,epoch) {
+  const state=await intakeStatus(db);
+  checkEpoch(epoch,state.epoch);
+  if (!state.accepting) throw fail('The TA has closed submissions and edits.',409);
+}
+export async function readStudentCase(db,data) {
+  const {caseId,epoch}=data??{};
+  const token=studentToken(data?.editToken);
+  if (typeof caseId!=='string' || caseId.length>64) throw fail('Choose a terminal.');
+  await checkIntake(db,epoch);
+  const record=await db.prepare(`SELECT payload,updated_at FROM submissions
+    WHERE case_id=? AND edit_token=? AND ${epochCondition} AND ${intakeCondition}`)
+    .bind(caseId,token,JSON.stringify(epoch)).first();
+  if (!record) {
+    await checkIntake(db,epoch);
+    throw fail('This edit link no longer opens a saved response. Check with your group or ask the TA to reopen the case.',404);
+  }
+  const {role,year,...payload}=JSON.parse(record.payload);
+  return {submission:{...payload,direction:normalizeDirection(payload.direction)},revision:record.updated_at};
+}
 function addTerminal(db,terminal,epoch,publicSubmission) {
   const conditions=[epochCondition,publicSubmission?intakeCondition:null].filter(Boolean).join(' AND ');
   return db.prepare(`INSERT INTO custom_terminals (case_id,name,country,latitude,longitude)
@@ -75,22 +99,30 @@ function persistCase(db,data,token,epoch,student) {
     .bind(data.caseId,token,JSON.stringify(data),new Date().toISOString(),JSON.stringify(epoch));
 }
 export async function saveCase(db,data) {
-  const state=await intakeStatus(db);
   const requestedEpoch=data?.epoch??'0';
-  checkEpoch(requestedEpoch,state.epoch);
-  if (!state.accepting) throw fail('The TA has closed submissions.',409);
-  const token=data.editToken;
-  if (typeof token!=='string' || !/^[a-f0-9]{64}$/.test(token)) throw fail('Could not verify the submission browser. Reload the page and try again.');
+  await checkIntake(db,requestedEpoch);
+  const token=studentToken(data?.editToken);
   const {caseId,terminal}=await terminalCase(db,data);
   const clean=submission({...data,caseId},id=>id===caseId);
-  const records=[persistCase(db,clean,token,state.epoch,true)];
-  if (terminal) records.unshift(addTerminal(db,terminal,state.epoch,true));
+  if (data.revision!==undefined) {
+    const previous=typeof data.revision==='string' && data.revision.length===24?Date.parse(data.revision):NaN;
+    if (terminal || !Number.isFinite(previous) || new Date(previous).toISOString()!==data.revision) throw fail('Reopen the saved response before editing.');
+    const revision=new Date(Math.max(Date.now(),previous+1)).toISOString();
+    const result=await db.prepare(`UPDATE submissions SET payload=?, updated_at=?, public_visible=1
+      WHERE case_id=? AND edit_token=? AND updated_at=? AND ${epochCondition} AND ${intakeCondition}`)
+      .bind(JSON.stringify(clean),revision,caseId,token,data.revision,JSON.stringify(requestedEpoch)).run();
+    if (!result.meta.changes) {
+      await checkIntake(db,requestedEpoch);
+      throw fail('This response changed or was reopened by the TA. Close the editor and open the case again to load the latest answers.',409);
+    }
+    return {submission:clean,terminal};
+  }
+  const records=[persistCase(db,clean,token,requestedEpoch,true)];
+  if (terminal) records.unshift(addTerminal(db,terminal,requestedEpoch,true));
   const result=await db.batch(records);
   if (!result.at(-1).meta.changes) {
-    const latest=await intakeStatus(db);
-    checkEpoch(requestedEpoch,latest.epoch);
-    if (!latest.accepting) throw fail('The TA has closed submissions.',409);
-    throw fail('This terminal already has a response. Edit it from the original browser, or ask the TA to reopen the case.',409);
+    await checkIntake(db,requestedEpoch);
+    throw fail('This terminal already has a response. Use your group’s edit link or the original browser, or ask the TA to reopen the case.',409);
   }
   return {submission:clean,terminal};
 }
