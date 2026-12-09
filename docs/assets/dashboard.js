@@ -67,7 +67,7 @@ function themesView(root,state) {
   const matrixField=state.matrixField||'Services';
   const matrix=[...state.themes,...modeAccess].filter(t=>t.field===matrixField||(matrixField==='Services'&&t.field==='Mode access'));
   const matrixLabel=matrixField==='Services'?'Services and mode access':`Reported ${matrixField.toLowerCase()}`;
-  const heading=title('Services, advantages & disadvantages','See what each dry port provides and what the groups say about the benefits and drawbacks.');
+  const heading=title('Services, advantages & disadvantages','This overview reflects what student groups reported and may leave out some services, benefits or drawbacks.');
   if (!rows.length) {
     root.onclick=null;
     root.onchange=null;
