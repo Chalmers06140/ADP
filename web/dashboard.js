@@ -116,11 +116,23 @@ function copyText(rows,cases) {
   const inputs=order(rows,cases).map(row=>({id:row.caseId,terminal:getCase(row.caseId,cases).name,services:row.services,advantages:row.advantages,disadvantages:row.disadvantages}));
   return 'Group these dry-port seminar responses by similar meaning, separately for Services, Advantages and Disadvantages. Use only reported responses. Distinguish functions with materially different meanings. Return only a JSON array of {"field":"Services|Advantages|Disadvantages","theme":"Short label","caseIds":["id"]}. Keep case IDs exactly as supplied. A case may appear in multiple themes.\n\n'+JSON.stringify(inputs,null,2);
 }
+function qualitativeTable(rows,cases) {
+  if (!rows.length) return '<p class="muted">No submissions yet.</p>';
+  const columns=fields.map(field=>`<th scope="col">${esc(field)}</th>`).join('');
+  const entries=order(rows,cases).map(row=>{
+    const values=fields.map(field=>`<td>${htmlLines(row[field.toLowerCase()])}</td>`).join('');
+    return `<tr><th scope="row">${esc(getCase(row.caseId,cases).name)}</th>${values}</tr>`;
+  }).join('');
+  return `<div class="table-wrap" role="region" aria-label="Qualitative responses by terminal" tabindex="0">
+    <table class="data-table qualitative-table"><thead><tr><th scope="col">Terminal</th>${columns}</tr></thead><tbody>${entries}</tbody></table>
+  </div>`;
+}
 function renderAdmin(root,state,refresh,go) {
   const {cases}=state;
   const rows=order(state.submissions,cases);
   root.innerHTML=title('TA controls','Manage the seminar’s submissions and prepare the qualitative comparison.')+
   `<div class="admin-layout"><section class="panel inner"><div class="panel-head"><h2>Import groupings</h2>${button('Copy qualitative responses','id="copy-responses"','small')}</div><label class="field">Paste the returned grouping table<textarea id="theme-import" placeholder='[{"field":"Services","theme":"Customs clearance","caseIds":["metroport"]}]'>${esc(state.importText??(state.themes.length?JSON.stringify(state.themes,null,2):''))}</textarea></label><p class="hint">Paste JSON or a tab-separated table with the columns Field, Theme and Case IDs.</p><div class="inline-actions">${button('Preview import','id="preview-import"','primary')}</div><p id="admin-status" class="status" role="status"></p><details class="coords" id="copy-details"><summary>View text for ChatGPT</summary><label class="field">Qualitative responses<textarea readonly id="qualitative-text">${esc(copyText(rows,cases))}</textarea></label></details></section><section class="panel inner"><h2>Grouping preview</h2><div id="admin-preview" class="admin-preview" aria-live="polite"></div>${button('Show on dashboard','id="publish-themes" disabled','primary')}</section></div>
+  <details class="panel inner admin-intake qualitative-responses"><summary>View qualitative responses</summary><div id="qualitative-preview">${qualitativeTable(state.submissions,cases)}</div></details>
   <section class="panel inner admin-intake"><div class="panel-head"><h2>Class submissions</h2>${pill(state.accepting?'Open':'Closed',state.accepting?'':'warn')}</div><div class="inline-actions">${button(state.accepting?'Close submissions':'Open submissions','id="toggle-intake"')}${button('Copy student link','id="copy-link"')}${button('Download responses','id="download"','small')}</div><p class="status" id="intake-status" role="status"></p><details class="coords"><summary>Manage individual cases</summary><ul class="atlas-list">${rows.map(row=>`<li><div class="panel-head"><span>${esc(getCase(row.caseId,cases).name)}${row.public?'':' · TA only'}</span>${button('Reopen',`data-reopen="${row.caseId}"`,'danger small')}</div></li>`).join('')||'<li>No submissions yet.</li>'}</ul></details></section>`+dataControls;
   bindDataControls(root,state,refresh,go);
   const output=root.querySelector('#admin-status');
@@ -131,7 +143,7 @@ function renderAdmin(root,state,refresh,go) {
     const intake=root.querySelector('#intake-status');
     try {
       if (action.id==='copy-responses') {
-        try {await copy(copyText(rows,cases));status(output,'The qualitative responses and grouping instructions are copied.');}
+        try {await copy(copyText(state.submissions,state.cases));status(output,'The qualitative responses and grouping instructions are copied.');}
         catch {root.querySelector('#copy-details').open=true;root.querySelector('#qualitative-text').select();status(output,'Copy the selected text.');}
       }
       if (action.id==='preview-import') {
@@ -188,6 +200,7 @@ export async function showDashboard(root,{admin=false}={}) {
     if (paint && (current==='compare'||current==='themes')) go(current);
     if (paint && current==='admin') {
       const copyBox=root.querySelector('#qualitative-text');if (copyBox) copyBox.value=copyText(state.submissions,state.cases);
+      const table=root.querySelector('#qualitative-preview');if (table) table.innerHTML=qualitativeTable(state.submissions,state.cases);
     }
   }
   await refresh(false);go('map');
