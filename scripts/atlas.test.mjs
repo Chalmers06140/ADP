@@ -62,6 +62,38 @@ test('a group can update its response, another browser cannot overwrite, closed 
   assert.equal((await request('/api/ta/settings',{accepting:false},{signedIn:true})).status,200);
   assert.equal((await request('/api/submission',sample)).status,409);
 });
+test('a group can reopen its saved answers with its edit link and publish changes',async()=>{
+  const request=fixture();
+  const path='/api/submission/edit';
+  const key={caseId:sample.caseId,epoch:sample.epoch,editToken:sample.editToken};
+  assert.equal((await request(path,undefined,{method:'OPTIONS'})).status,204);
+  assert.equal((await request('/api/submission',sample)).status,200);
+  assert.equal((await request(path,{...key,editToken:'b'.repeat(64)})).status,404);
+  const opened=await request(path,key);
+  assert.equal(opened.status,200);
+  assert.equal(opened.headers.get('Cache-Control'),'no-store');
+  const {submission,revision}=await opened.json();
+  assert.equal(submission.why,sample.why);
+  assert.equal(submission.editToken,undefined);
+  assert.equal((await request('/api/submission',{...submission,...key,revision,editToken:'b'.repeat(64)})).status,409);
+  const updated={...submission,...key,revision,why:'Updated from another browser'};
+  assert.equal((await request('/api/submission',updated)).status,200);
+  assert.equal((await request('/api/submission',updated)).status,409);
+  const publicView=await (await request('/api/public-dashboard')).json();
+  const taView=await (await request('/api/ta/data',undefined,{signedIn:true})).json();
+  assert.deepEqual(publicView,taView);
+  assert.equal(publicView.submissions.length,1);
+  assert.equal(publicView.submissions[0].why,updated.why);
+  const latest=await (await request(path,key)).json();
+  assert.equal((await request('/api/ta/settings',{accepting:false},{signedIn:true})).status,200);
+  assert.equal((await request(path,key)).status,409);
+  assert.equal((await request('/api/submission',{...updated,revision:latest.revision})).status,409);
+  assert.equal((await request('/api/ta/settings',{accepting:true},{signedIn:true})).status,200);
+  assert.equal((await request('/api/ta/case?id=metroport&epoch=0',undefined,{signedIn:true,method:'DELETE'})).status,200);
+  assert.equal((await request(path,key)).status,404);
+  assert.equal((await request('/api/submission',{...updated,revision:latest.revision})).status,409);
+  assert.equal((await (await request('/api/public-dashboard')).json()).submissions.length,0);
+});
 test('themes are limited to submitted case IDs and repeated IDs are deduplicated',async()=>{
   const request=fixture();
   await request('/api/submission',sample);
