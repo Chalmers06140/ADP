@@ -1,5 +1,5 @@
 import {gateways,transportModes,modeCombinations,connectionModes,directions,normalizeDirection,judgments,distanceClasses} from './data.js';
-import {api,copy,esc,option,choices,title,button,pill,status, getCase, terminalCatalog, publicDashboardUrl} from './ui.js';
+import {api,esc,option,choices,title,button,pill,status, getCase, terminalCatalog, publicDashboardUrl} from './ui.js';
 
 const memory=new Map();
 const randomKey=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');
@@ -22,8 +22,7 @@ function getNumber(form,name) {
 }
 export async function showForm(root) {
   const url=new URL(location.href);
-  const linkToken=new URLSearchParams(url.hash.slice(1)).get('edit');
-  if (linkToken!==null) {
+  if (url.hash.startsWith('#edit=')) {
     url.hash='';
     history.replaceState(history.state,'',url);
   }
@@ -43,23 +42,17 @@ export async function showForm(root) {
     else url.searchParams.delete('case');
     history.replaceState(history.state,'',url);
   }
-  function editLink(id,token) {
-    const link=new URL(location.pathname,location.origin);
-    link.searchParams.set('case',id);
-    link.hash=new URLSearchParams({edit:token}).toString();
-    return link.href;
-  }
-  async function openEditor(id,editToken) {
+  async function openEditor(id) {
     const editButton=root.querySelector('#edit-case');
     if (editButton) editButton.disabled=true;
     status(root.querySelector('#edit-status'),'Loading saved answers…');
     try {
-      const saved=await api('/api/submission/edit',{caseId:id,editToken,epoch:intake.epoch});
+      const saved=await api('/api/submission/edit',{caseId:id,epoch:intake.epoch});
       if (current!==id) return;
       const cached=read(id);
       revision=saved.revision;
       const draft=cached.revision===revision?cached.draft:saved.submission;
-      keep(id,{editToken,draft,revision});
+      keep(id,{draft,revision});
       message='';
       render();
       root.querySelector('#case-form input')?.focus();
@@ -93,21 +86,17 @@ export async function showForm(root) {
   function render() {
     const cached=read(current), data=cached.draft||{}, ports=data.gateways?.length?data.gateways:[emptyPort()];
     const submitted=intake.submitted.includes(current);
-    const canEdit=submitted && cached.editToken && intake.accepting;
+    const canEdit=submitted && intake.accepting;
     const editing=revision!==undefined;
     const showFields=!!current && intake.accepting && (!submitted || editing);
-    root.innerHTML=title('Submit your terminal case','One person per group submits. You can edit your answers while submissions are open.',`<a class="btn" href="${publicDashboardUrl}">View public dashboard</a>`)+
+    root.innerHTML=title('Submit your terminal case','Submit one response per dry port. You can edit an existing response while submissions are open.',`<a class="btn" href="${publicDashboardUrl}">View public dashboard</a>`)+
       '<p class="notice">Submitted case details appear on the public dashboard.</p>'+
       (!intake.accepting?'<p class="notice">The TA has closed submissions for now.</p>':'')+
       `<div class="panel inner case-picker"><label class="field">Assigned terminal<select id="terminal-select">${option('','Choose your case',!current)}${catalog.map(c=>option(c.id,`${c.name}, ${c.country}${intake.submitted.includes(c.id)?' · submitted':''}`,c.id===current)).join('')}${option('new','Add a terminal that is missing',current==='new')}</select></label>${current?pill(editing?'Editing saved answers':submitted?'Submitted':'One entry per case'):''}</div>`+
       (!editing && canEdit?`<section class="panel inner stack">
         <h2>Submitted answers</h2>
         <div>${button('Edit answers','id="edit-case"','primary')}</div>
-        <details><summary>Private edit link</summary><p class="hint">Save this link or share it only with your group. Anyone with the link can edit this response while submissions are open.</p>
-        <div class="inline-actions"><label class="field">Your group’s edit link<input id="edit-link" type="url" readonly value="${esc(editLink(current,cached.editToken))}"></label>
-        ${button('Copy edit link','id="copy-edit-link"')}</div></details>
       </section>`:'')+
-      (submitted && !cached.editToken && intake.accepting?'<p class="notice">This case already has a response. Use your group’s edit link or the browser used to submit it. The TA can reopen the case if needed.</p>':'')+
       `<p class="status" id="edit-status" role="status">${esc(message)}</p>`+
       (showFields?`<form id="case-form">
         ${current==='new'?`<section class="panel inner case-picker"><div class="field-grid">${input('New terminal name','newName',data.newTerminal?.name,'maxlength="120" required')}${input('Country','newCountry',data.newTerminal?.country,'maxlength="80" required')}</div></section>`:''}
@@ -130,26 +119,14 @@ export async function showForm(root) {
   root.addEventListener('input',e=>{
     if (e.target.closest('form')) keep(current,{...read(current),draft:readForm()});
   });
-  root.addEventListener('click',async e=>{
+  root.addEventListener('click',e=>{
     const action=e.target.closest('button');
     if (!action) return;
-    if (action.id==='edit-case') return openEditor(current,read(current).editToken);
+    if (action.id==='edit-case') return openEditor(current);
     if (action.id==='close-editor') {
       revision=undefined;
       render();
       root.querySelector('#edit-case')?.focus();
-      return;
-    }
-    if (action.id==='copy-edit-link') {
-      const field=root.querySelector('#edit-link');
-      try {
-        await copy(field.value);
-        status(root.querySelector('#edit-status'),'Edit link copied.');
-      } catch {
-        field.focus();
-        field.select();
-        status(root.querySelector('#edit-status'),'Copy the selected link to save it.');
-      }
       return;
     }
     if (action.id!=='add-gateway' && action.dataset.remove===undefined) return;
@@ -164,9 +141,10 @@ export async function showForm(root) {
   root.addEventListener('submit',async e=>{
     if (e.target.id!=='case-form') return;
     e.preventDefault();
-    const id=current, draft=readForm(), editToken=read(id).editToken||randomKey();
+    const updating=revision!==undefined;
+    const id=current, draft=readForm(), editToken=updating?undefined:(read(id).editToken||randomKey());
     keep(id,{...read(id),editToken,draft});
-    const form=e.target, picker=root.querySelector('#terminal-select'), updating=revision!==undefined;
+    const form=e.target, picker=root.querySelector('#terminal-select');
     form.inert=true;
     picker.disabled=true;
     status(root.querySelector('#form-status'),updating?'Saving changes…':'Submitting…');
@@ -174,7 +152,7 @@ export async function showForm(root) {
       const result=await api('/api/submission',{...draft,editToken,epoch:intake.epoch,revision});
       const savedId=result.submission.caseId;
       if (result.terminal && !getCase(savedId,catalog)) catalog.push(result.terminal);
-      keep(savedId,{editToken,draft:result.submission});
+      keep(savedId,{draft:result.submission});
       if (id==='new') keep(id,{});
       if (!intake.submitted.includes(savedId)) intake.submitted.push(savedId);
       choose(savedId);
@@ -189,16 +167,4 @@ export async function showForm(root) {
     }
   });
   render();
-  async function openEditLink(token) {
-    if (!intake.accepting) return;
-    if (current && intake.submitted.includes(current)) await openEditor(current,token);
-    else status(root.querySelector('#edit-status'),'The edit link does not match an active submission.',true);
-  }
-  window.addEventListener('hashchange',()=>{
-    const token=new URLSearchParams(location.hash.slice(1)).get('edit');
-    if (token===null) return;
-    history.replaceState(history.state,'',url);
-    openEditLink(token);
-  });
-  if (linkToken!==null) await openEditLink(linkToken);
 }
