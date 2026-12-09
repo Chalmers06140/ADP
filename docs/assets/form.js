@@ -1,9 +1,10 @@
-import {gateways,transportModes,modeCombinations,connectionModes,directions,normalizeDirection,judgments,distanceClasses} from './data.js';
+import {gateways,transportModes,modeCombinations,connectionModes,directions,normalizeDirection,judgments,distanceClasses,formatNumber} from './data.js';
 import {api,esc,option,choices,title,button,pill,status, getCase, terminalCatalog, publicDashboardUrl} from './ui.js';
 
 const memory=new Map();
 const randomKey=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');
 const emptyPort=()=>({name:'',km:null,mode:'Unknown',basis:'Unknown',country:'',lat:null,lon:null,via:''});
+const maxAnnualTeu=50_000_000;
 function input(label,name,value='',attr='') {return `<label class="field">${label}<input name="${name}" value="${esc(value)}" ${attr}></label>`;}
 function select(label,name,items,value,placeholder) {return `<label class="field">${label}<select name="${name}" required>${choices(items,value,placeholder)}</select></label>`;}
 function area(label,name,value='',max=1200,attr='') {return `<label class="field">${label}<textarea name="${name}" maxlength="${max}" ${attr}>${esc(value)}</textarea></label>`;}
@@ -16,9 +17,24 @@ function gatewayRow(port,i) {
   <fieldset class="transport-modes"><legend>Available modes</legend><div class="inline-actions">${transportModes.map(mode=>`<label><input type="checkbox" name="mode" value="${mode}" ${available.includes(mode)?'checked':''}> ${mode}</label>`).join('')}</div></fieldset>
   </section>`;
 }
-function getNumber(form,name) {
-  const value=form.get(name);
-  return value===''||value===null?null:Number(value);
+function readTeu(value) {
+  return value?Number(value.replaceAll(',','')):null;
+}
+function formatTeuInput(field) {
+  const {value,selectionStart}=field;
+  const digits=value.replace(/[^0-9]/g,'');
+  const formatted=digits.replace(/\B(?=(?:[0-9]{3})+(?![0-9]))/g,',');
+  if (value!==formatted) {
+    let remaining=value.slice(0,selectionStart).replace(/[^0-9]/g,'').length;
+    let caret=0;
+    while (remaining>0) {
+      if (formatted[caret]!==',') remaining--;
+      caret++;
+    }
+    field.value=formatted;
+    field.setSelectionRange(caret,caret);
+  }
+  field.setCustomValidity(readTeu(formatted)>maxAnnualTeu?'Enter no more than 50,000,000 TEU.':'');
 }
 export async function showForm(root) {
   const url=new URL(location.href);
@@ -79,7 +95,7 @@ export async function showForm(root) {
       return {...retained,name,mode,basis:retained.basis||'Unknown',km:km===''?null:Number(km)};
     });
     const newTerminal=current==='new'?{...previous.newTerminal,name:val('newName'),country:val('newCountry')}:undefined;
-    return {caseId:newTerminal?undefined:current,newTerminal,gateways,direction:val('direction'),distanceClass:val('distanceClass'),teu:getNumber(data,'teu'),
+    return {caseId:newTerminal?undefined:current,newTerminal,gateways,direction:val('direction'),distanceClass:val('distanceClass'),teu:readTeu(val('teu')),
       services:val('services'),advantages:val('advantages'),disadvantages:val('disadvantages'),assessment:val('assessment'),why:val('why'),
       terminalPin:previous.terminalPin};
   };
@@ -106,17 +122,37 @@ export async function showForm(root) {
           ${select('Development direction','direction',directions,normalizeDirection(data.direction),'Select development direction')}
           ${select('Qualitative appreciation of distance','distanceClass',distanceClasses,data.distanceClass,'Select a distance class')}
           <p class="hint">Considering the reported seaport connections and the corridor context, would you describe the dry port as close, mid-range or distant?</p>
-          ${numeric('Annual throughput (TEU)','teu',data.teu,0,50000000)}
+          ${input('Annual throughput (TEU)','teu',data.teu==null?'':formatNumber(data.teu),'type="text" inputmode="numeric" autocomplete="off"')}
           <p class="hint">Enter a whole number of TEU. Leave it blank if unavailable.</p>
         </section><section class="panel inner stack" aria-labelledby="assessment-title"><h2 id="assessment-title">Services and assessment</h2>
           ${area('Services provided','services',data.services,1200,'placeholder="One point per line"')}${area('Advantages','advantages',data.advantages,1200,'placeholder="One point per line"')}${area('Disadvantages','disadvantages',data.disadvantages,1200,'placeholder="One point per line"')}
           ${select('Based on the course material, would you classify your case terminal as a dry port?','assessment',judgments,data.assessment,'Select your assessment')}${area('Why?','why',data.why,360,'required placeholder="Give the strongest reason from your case"')}
         </section></div><div class="form-bottom"><p class="status" id="form-status" role="status"></p><div class="inline-actions">${editing?button('Close editor','id="close-editor"'):''}<button class="btn primary" type="submit">${editing?'Save changes':'Submit case'}</button></div></div></form>`:'');
+    const teuField=root.querySelector('[name="teu"]');
+    if (teuField) formatTeuInput(teuField);
   }
   root.addEventListener('change',e=>{
     if (e.target.id==='terminal-select') {choose(e.target.value);render();}
   });
+  root.addEventListener('beforeinput',e=>{
+    const field=e.target;
+    if (field.name!=='teu'||!e.cancelable) return;
+    if (e.inputType==='insertText'&&e.data&&!/^[0-9]+$/.test(e.data)) e.preventDefault();
+    const {value,selectionStart:start,selectionEnd:end}=field;
+    if (start!==end) return;
+    const backwards=e.inputType==='deleteContentBackward'&&value[start-1]===',';
+    const forwards=e.inputType==='deleteContentForward'&&value[start]===',';
+    if (backwards||forwards) {
+      e.preventDefault();
+      field.setRangeText('',backwards?start-2:start,forwards?start+2:end,'start');
+      field.dispatchEvent(new Event('input',{bubbles:true}));
+    }
+  });
+  root.addEventListener('paste',e=>{
+    if (e.target.name==='teu'&&!/^[0-9]+(?:[ ,\u00a0\u202f][0-9]{3})*$/.test(e.clipboardData?.getData('text').trim()??'')) e.preventDefault();
+  });
   root.addEventListener('input',e=>{
+    if (e.target.name==='teu') formatTeuInput(e.target);
     if (e.target.closest('form')) keep(current,{...read(current),draft:readForm()});
   });
   root.addEventListener('click',e=>{
