@@ -20,7 +20,7 @@ export function createMap(root,state) {
   const L=globalThis.L;
   const {mapSelected:selected,mapColor:colour}=state;
   let focused=selected||'', colorBy=colour||'direction';
-  root.innerHTML=title('Locations of dry port cases','Select an inland terminal to explore its gateway connections.',`<span id="submission-count">${pill(`${state.submissions.length} of ${state.cases.length} submitted`)}</span>${button('Copy student link','data-atlas="link"')}`)+
+  root.innerHTML=title('Locations of dry port cases','Select an inland terminal to explore its gateway connections.',`<span id="submission-count">${pill(`${state.submissions.length} of ${state.cases.length} submitted`)}</span><a class="btn" href="${publicFormUrl}">Student questionnaire</a>`)+
     `<div class="map-layout"><section class="panel map-frame" aria-label="World map of seminar terminals">
       <div id="atlas-map" aria-label="Interactive map. All terminals are also listed alongside."></div>
       <div class="map-toolbar"><label>Colour by <select id="map-colour" class="filter">${[['direction','Development direction'],['gateway','Number of seaports'],...(state.highlightTheme?[['theme','Selected theme']]:[])].map(([key,label])=>option(key,label,key===colorBy)).join('')}</select></label>${button('World overview','data-atlas="reset"','small')}</div><div class="map-legend" id="map-legend"></div>
@@ -117,7 +117,6 @@ export function createMap(root,state) {
     if (action.dataset.case) open(action.dataset.case);
     if (action.dataset.match) open(action.dataset.match);
     if (action.dataset.atlas==='reset') all();
-    if (action.dataset.atlas==='link') navigator.clipboard.writeText(publicFormUrl).then(()=>action.textContent='Link copied').catch(()=>action.textContent='Copy unavailable');
   };
   root.onchange=e=>{
     if (e.target.id==='map-colour') {colorBy=e.target.value;state.mapColor=colorBy;update();}
