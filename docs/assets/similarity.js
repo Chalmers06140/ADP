@@ -26,12 +26,13 @@ export function compareCases(left,right,median) {
     .map(([label,left,right])=>({label,left,right}));
   const same=compared.filter(item=>item.left===item.right);
   const different=compared.filter(item=>item.left!==item.right);
-  return {same,different,compared:compared.length,score:compared.length?same.length/compared.length:null};
+  const unavailable=vars.filter(([,a,b])=>a===null||b===null).map(([label])=>label);
+  return {same,different,unavailable,total:vars.length,compared:compared.length,score:compared.length?same.length/vars.length:null};
 }
 
 const eligible=pair=>pair.compared>=2;
 export const mostSimilar=(a,b)=>b.score-a.score||b.compared-a.compared;
-export const mostDissimilar=(a,b)=>a.score-b.score||b.compared-a.compared;
+export const mostDissimilar=(a,b)=>b.different.length-a.different.length||b.compared-a.compared;
 
 export function rankedPairs(rows,median) {
   return rows.flatMap((left,i)=>rows.slice(i+1).map(right=>({
